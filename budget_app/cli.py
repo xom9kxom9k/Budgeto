@@ -11,7 +11,7 @@ from budget_app.config import DEFAULT_HOST, DEFAULT_PORT, get_database_path
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="budget", description="Локальное приложение личного бюджета")
+    parser = argparse.ArgumentParser(prog="budgeto", description="Локальное приложение личного бюджета")
     parser.add_argument("--host", default=DEFAULT_HOST, help="Хост для веб-сервера")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Порт для веб-сервера")
     parser.add_argument(

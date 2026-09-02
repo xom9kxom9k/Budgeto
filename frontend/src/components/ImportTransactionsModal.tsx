@@ -70,14 +70,13 @@ export default function ImportTransactionsModal({
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
-  const validated = useMemo(
-    () =>
-      rows.map((row) => {
+  const validated = useMemo(() => {
+    const checked = rows.map((row) => {
         const errors = validateRow(row, accounts, categories);
         return { ...row, errors, valid: errors.length === 0 };
-      }),
-    [rows, accounts, categories]
-  );
+      });
+    return checked.sort((a, b) => Number(a.valid) - Number(b.valid));
+  }, [rows, accounts, categories]);
 
   const validCount = validated.filter((r) => r.valid).length;
   const invalidCount = validated.length - validCount;
@@ -201,7 +200,8 @@ export default function ImportTransactionsModal({
       {step === "upload" ? (
         <div className="flex flex-col gap-4">
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Загрузите файл .xlsx — операции появятся в том же виде, что и при ручном вводе. Перед
+            Загрузите файл .xlsx — подойдут шаблон Budgeto и многостраничные выгрузки из
+            приложения «Финансы». Операции появятся в том же виде, что и при ручном вводе. Перед
             сохранением можно поправить счета, категории и суммы.
           </p>
 
@@ -255,7 +255,7 @@ export default function ImportTransactionsModal({
               {" · "}
               {validated.length} строк
               {invalidCount > 0 && (
-                <span className="text-negative"> · {invalidCount} с ошибками</span>
+                <span className="text-negative"> · {invalidCount} с ошибками в начале списка</span>
               )}
               {validCount > 0 && (
                 <span className="text-positive"> · {validCount} готовы</span>

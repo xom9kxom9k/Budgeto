@@ -31,6 +31,8 @@ const AMOUNT_SIGNS: Record<TransactionType, string> = {
   transfer: "",
 };
 
+const PAGE_SIZE = 200;
+
 interface FormState {
   id?: number;
   date: string;
@@ -58,6 +60,8 @@ export default function TransactionsPage() {
   const { accounts, categories } = useAppData();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm());
@@ -69,17 +73,40 @@ export default function TransactionsPage() {
 
   const load = () => {
     setLoading(true);
+    setHasMore(false);
     api.transactions
       .list({
         account_id: filterAccount || undefined,
         category_id: filterCategory || undefined,
         type: filterType || undefined,
+        limit: PAGE_SIZE,
+        offset: 0,
       })
-      .then(setTransactions)
+      .then((items) => {
+        setTransactions(items);
+        setHasMore(items.length === PAGE_SIZE);
+      })
       .finally(() => setLoading(false));
   };
 
   useEffect(load, [filterAccount, filterCategory, filterType]);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const items = await api.transactions.list({
+        account_id: filterAccount || undefined,
+        category_id: filterCategory || undefined,
+        type: filterType || undefined,
+        limit: PAGE_SIZE,
+        offset: transactions.length,
+      });
+      setTransactions((current) => [...current, ...items]);
+      setHasMore(items.length === PAGE_SIZE);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const categoriesForType = useMemo(() => {
     if (form.type === "transfer") return [];
@@ -262,6 +289,18 @@ export default function TransactionsPage() {
         </table>
         {!loading && transactions.length === 0 && <EmptyState>Операций пока нет</EmptyState>}
       </div>
+      {!loading && transactions.length > 0 && (
+        <div className="flex items-center justify-between gap-3 px-1">
+          <span className="text-sm text-slate-400 dark:text-slate-500">
+            Показано операций: {transactions.length}
+          </span>
+          {hasMore && (
+            <Button variant="secondary" onClick={loadMore} disabled={loadingMore}>
+              {loadingMore ? "Загружаю…" : "Показать ещё"}
+            </Button>
+          )}
+        </div>
+      )}
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={form.id ? "Редактировать операцию" : "Новая операция"}>
         <form onSubmit={submit}>

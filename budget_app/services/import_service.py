@@ -6,6 +6,10 @@
 
 Тип: Доход / Расход / Перевод (также принимаются income / expense / transfer).
 Счета и категории сопоставляются по названию без учёта регистра.
+
+Поддерживаются книги с несколькими листами: сервис сам находит лист, в котором
+есть таблица операций. Также поддерживается выгрузка приложения «Финансы» с
+отдельными листами «Расходы», «Доходы» и «Переводы».
 """
 
 from __future__ import annotations
@@ -47,6 +51,7 @@ TYPE_ALIASES: dict[str, TransactionType] = {
     "перевод": TransactionType.transfer,
     "transfer": TransactionType.transfer,
 }
+REQUIRED_IMPORT_FIELDS = ("date", "type", "amount", "account")
 
 
 def _norm(value: Any) -> str:
@@ -126,33 +131,223 @@ def _lookup_category(
     return None
 
 
+def _finance_header_columns(
+    header: tuple[Any, ...], aliases: dict[str, tuple[str, ...]]
+) -> dict[str, int]:
+    columns: dict[str, int] = {}
+    for idx, cell in enumerate(header):
+        key = _norm_key(cell)
+        for field, names in aliases.items():
+            if key in names and field not in columns:
+                columns[field] = idx
+                break
+    return columns
+
+
+def _is_finance_export(wb) -> bool:
+    """Определяет экспорт приложения «Финансы» по именам листов и заголовкам."""
+    for ws in wb.worksheets:
+        if _norm_key(ws.title) not in {"расходы", "доходы", "переводы"}:
+            continue
+        for row in ws.iter_rows(min_row=1, max_row=5, values_only=True):
+            if "дата и время" in {_norm_key(cell) for cell in row}:
+                return True
+    return False
+
+
+def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
+    """Разбирает трёхлистовую выгрузку мобильного приложения «Финансы»."""
+    sheet_configs = {
+        "расходы": {
+            "type": TransactionType.expense,
+            "aliases": {
+                "date": ("дата и время",),
+                "category": ("категория",),
+                "account": ("счет", "счёт"),
+                "amount": ("сумма в валюте учета",),
+                "note": ("комментарий",),
+                "tags": ("теги",),
+            },
+            "required": ("date", "category", "account", "amount"),
+        },
+        "доходы": {
+            "type": TransactionType.income,
+            "aliases": {
+                "date": ("дата и время",),
+                "category": ("категория",),
+                "account": ("счет", "счёт"),
+                "amount": ("сумма в валюте учета",),
+                "note": ("комментарий",),
+                "tags": ("теги",),
+            },
+            "required": ("date", "category", "account", "amount"),
+        },
+        "переводы": {
+            "type": TransactionType.transfer,
+            "aliases": {
+                "date": ("дата и время",),
+                "account": ("исходящий счет", "исходящий счёт"),
+                "to_account": ("входящий счет", "входящий счёт"),
+                "amount": ("сумма в исходящей валюте счета", "сумма в исходящей валюте счёта"),
+                "from_currency": ("валюта исходящего счета", "валюта исходящего счёта"),
+                "to_amount": ("сумма во входящей валюте счета", "сумма во входящей валюте счёта"),
+                "to_currency": ("валюта входящего счета", "валюта входящего счёта"),
+                "note": ("комментарий",),
+            },
+            "required": ("date", "account", "to_account", "amount"),
+        },
+    }
+    accounts = {
+        _norm_key(a.name): a
+        for a in db.execute(select(Account).where(Account.archived.is_(False))).scalars().all()
+    }
+    categories = {
+        (_norm_key(c.name), c.kind.value): c
+        for c in db.execute(select(Category).where(Category.archived.is_(False))).scalars().all()
+    }
+
+    preview: list[dict[str, Any]] = []
+    found_sheets = 0
+    for ws in wb.worksheets:
+        config = sheet_configs.get(_norm_key(ws.title))
+        if not config:
+            continue
+
+        header_row = None
+        columns: dict[str, int] = {}
+        for row_number, row in enumerate(
+            ws.iter_rows(min_row=1, max_row=10, values_only=True), start=1
+        ):
+            candidate = _finance_header_columns(row, config["aliases"])
+            if all(field in candidate for field in config["required"]):
+                header_row = row_number
+                columns = candidate
+                break
+        if header_row is None:
+            continue
+        found_sheets += 1
+
+        for row_number, row in enumerate(
+            ws.iter_rows(min_row=header_row + 1, values_only=True), start=header_row + 1
+        ):
+            if row is None or all(cell is None or str(cell).strip() == "" for cell in row):
+                continue
+
+            def cell(field: str) -> Any:
+                idx = columns.get(field)
+                return row[idx] if idx is not None and idx < len(row) else None
+
+            errors: list[str] = []
+            warnings: list[str] = []
+            tx_type = config["type"]
+            date_value = _parse_date(cell("date"))
+            if date_value is None:
+                errors.append("Некорректная дата")
+            amount = _parse_amount(cell("amount"))
+            if amount is None or amount <= 0:
+                errors.append("Сумма должна быть больше нуля")
+
+            account_name = _norm(cell("account"))
+            account = _lookup_account(accounts, account_name) if account_name else None
+            if not account_name:
+                errors.append("Не указан счёт")
+            elif account is None:
+                errors.append(f"Счёт «{account_name}» не найден")
+
+            to_account_name = _norm(cell("to_account"))
+            to_account = _lookup_account(accounts, to_account_name) if to_account_name else None
+            category_name = _norm(cell("category"))
+            note_parts = [_norm(cell("note")), _norm(cell("tags"))]
+            note = " · ".join(part for part in note_parts if part) or None
+            category = None
+
+            if tx_type == TransactionType.transfer:
+                if to_account is None:
+                    errors.append(
+                        "Счёт назначения не найден"
+                        if to_account_name
+                        else "Для перевода нужен счёт назначения"
+                    )
+                elif account and account.id == to_account.id:
+                    errors.append("Счета перевода должны различаться")
+                from_currency = _norm(cell("from_currency"))
+                to_currency = _norm(cell("to_currency"))
+                to_amount = _parse_amount(cell("to_amount"))
+                if to_amount and from_currency and to_currency and from_currency != to_currency:
+                    warnings.append(
+                        f"Конвертация {from_currency} → {to_currency}: импортируется сумма списания"
+                    )
+            elif category_name:
+                category = _lookup_category(categories, category_name, tx_type.value)
+                if category is None:
+                    errors.append(f"Категория «{category_name}» не найдена")
+
+            preview.append(
+                {
+                    "row": row_number,
+                    "date": date_value.isoformat() if date_value else None,
+                    "type": tx_type.value,
+                    "amount": round(amount, 2) if amount else None,
+                    "account_id": account.id if account else None,
+                    "account_name": account.name if account else (account_name or None),
+                    "to_account_id": to_account.id if to_account else None,
+                    "to_account_name": to_account.name if to_account else (to_account_name or None),
+                    "category_id": category.id if category else None,
+                    "category_name": category.name if category else (category_name or None),
+                    "note": note,
+                    "valid": len(errors) == 0,
+                    "errors": errors,
+                    "warnings": warnings,
+                }
+            )
+
+    if not found_sheets:
+        raise ValueError("Не найдены листы с операциями из приложения «Финансы»")
+    valid_count = sum(1 for item in preview if item["valid"])
+    return {
+        "total": len(preview),
+        "valid": valid_count,
+        "invalid": len(preview) - valid_count,
+        "rows": preview,
+    }
+
+
+def _find_transactions_sheet(wb) -> tuple[Any, dict[str, int], int]:
+    """Возвращает лист, колонки и номер строки с заголовками операций."""
+    for ws in wb.worksheets:
+        for row_number, row in enumerate(
+            ws.iter_rows(min_row=1, max_row=30, values_only=True), start=1
+        ):
+            columns = _map_headers(row)
+            if all(field in columns for field in REQUIRED_IMPORT_FIELDS):
+                return ws, columns, row_number
+
+    labels = {
+        "date": "Дата",
+        "type": "Тип",
+        "amount": "Сумма",
+        "account": "Счёт",
+    }
+    raise ValueError(
+        "Не найден лист с таблицей операций. Нужны колонки: "
+        + ", ".join(labels[field] for field in REQUIRED_IMPORT_FIELDS)
+    )
+
+
 def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
     try:
-        wb = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
+        # В некоторых выгрузках «Финансы» XML-размер листа содержит только A1,
+        # хотя данные есть во всех столбцах. Потоковый режим openpyxl доверяет
+        # этому размеру и теряет поля, поэтому читаем книгу целиком.
+        wb = load_workbook(io.BytesIO(content), data_only=True, read_only=False)
     except Exception as exc:  # noqa: BLE001
         raise ValueError(f"Не удалось прочитать Excel-файл: {exc}") from exc
 
-    ws = wb.active
-    rows_iter = ws.iter_rows(values_only=True)
-    try:
-        header = next(rows_iter)
-    except StopIteration as exc:
-        raise ValueError("Файл пуст") from exc
+    if _is_finance_export(wb):
+        return _parse_finance_export(wb, db)
 
-    columns = _map_headers(header)
-    required = ("date", "type", "amount", "account")
-    missing = [name for name in required if name not in columns]
-    if missing:
-        labels = {
-            "date": "Дата",
-            "type": "Тип",
-            "amount": "Сумма",
-            "account": "Счёт",
-        }
-        raise ValueError(
-            "В файле не найдены обязательные колонки: "
-            + ", ".join(labels[m] for m in missing)
-        )
+    ws, columns, header_row = _find_transactions_sheet(wb)
+    rows_iter = ws.iter_rows(min_row=header_row + 1, values_only=True)
 
     accounts = {
         _norm_key(a.name): a
@@ -164,7 +359,7 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
     }
 
     preview: list[dict[str, Any]] = []
-    for row_number, row in enumerate(rows_iter, start=2):
+    for row_number, row in enumerate(rows_iter, start=header_row + 1):
         if row is None or all(cell is None or str(cell).strip() == "" for cell in row):
             continue
 

@@ -10,6 +10,11 @@ interface Preset {
 
 const PRESETS: Preset[] = [
   {
+    id: "all-time",
+    label: "Весь период",
+    build: () => ({ from: "1900-01-01", to: todayIso() }),
+  },
+  {
     id: "current-month",
     label: "Этот месяц",
     build: () => ({ from: toIso(shiftMonthStart(new Date())), to: todayIso() }),

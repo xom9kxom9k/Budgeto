@@ -23,6 +23,8 @@ Budgeto — локальное веб-приложение для учёта л�
 прогресса.
 - **Дашборд** — капитал и его динамика, доходы/расходы по месяцам,
 структура расходов по категориям, статус бюджетов.
+- **Импорт Excel** — загрузка операций с предпросмотром и возможностью
+исправить строки перед сохранением.
 
 ## Технологии
 
@@ -32,6 +34,30 @@ Budgeto — локальное веб-приложение для учёта л�
 не нужен.
 
 ## Установка
+
+### Одной командой
+
+После публикации первого релиза установите готовую сборку без Python и Node.js:
+
+macOS или Linux (x64; на macOS также Apple Silicon):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/xom9kxom9k/Budgeto/main/scripts/install.sh | bash
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/xom9kxom9k/Budgeto/main/scripts/install.ps1 | iex
+```
+
+После установки откройте новый терминал и запустите:
+
+```bash
+budgeto
+```
+
+### Из исходного кода
 
 Требуется Python 3.10+.
 
@@ -89,6 +115,19 @@ npm run dev
 cd frontend
 npm run build
 ```
+
+## Публикация готовых сборок
+
+GitHub Actions собирает автономные приложения для macOS (Intel и Apple Silicon),
+Linux x64 и Windows x64 при отправке тега версии. Например, для версии `0.1.0`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+После завершения workflow в разделе Releases появятся архивы, которые используют
+скрипты установки выше.
 
 ## Структура проекта
 
