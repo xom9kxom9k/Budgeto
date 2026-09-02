@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "budget-app"
+name = "budgeto"
 version = "0.1.0"
-description = "Локальное приложение для ведения личного бюджета"
+description = "Budgeto — локальное приложение для ведения личного бюджета"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110",
@@ -17,6 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
+budgeto = "budget_app.cli:main"
 budget = "budget_app.cli:main"
 
 [tool.setuptools.packages.find]

@@ -25,7 +25,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Личный бюджет", lifespan=lifespan)
+app = FastAPI(title="Budgeto", lifespan=lifespan)
 
 app.include_router(accounts.router)
 app.include_router(categories.router)

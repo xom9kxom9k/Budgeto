@@ -20,7 +20,7 @@ def main() -> None:
     args = parser.parse_args()
 
     url = f"http://{args.host}:{args.port}"
-    print("Личный бюджет")
+    print("Budgeto")
     print(f"  Данные:  {get_database_path()}")
     print(f"  Адрес:   {url}")
     print("  Остановка: Ctrl+C")

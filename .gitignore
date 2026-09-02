@@ -10,6 +10,9 @@ dist/
 *.db
 *.db-journal
 
+# Личные выгрузки и файлы для импорта
+imports/
+
 # Frontend
 frontend/node_modules/
 # Собранный фронтенд коммитим в budget_app/static/, чтобы `pip install`
