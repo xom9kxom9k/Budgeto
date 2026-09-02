@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# Данные приложения (создаются в ~/.budget, но на случай override)
+*.db
+*.db-journal
+
+# Frontend
+frontend/node_modules/
+# Собранный фронтенд коммитим в budget_app/static/, чтобы `pip install`
+# работал сразу, без установки Node.js. Пересобирайте после правок в frontend/.
+
+# IDE
+.DS_Store

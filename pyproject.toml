@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "budget-app"
+version = "0.1.0"
+description = "Локальное приложение для ведения личного бюджета"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "sqlalchemy>=2.0",
+    "pydantic>=2.6",
+    "openpyxl>=3.1",
+    "python-multipart>=0.0.9",
+]
+
+[project.scripts]
+budget = "budget_app.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["budget_app*"]
+
+[tool.setuptools.package-data]
+budget_app = ["static/**/*"]
