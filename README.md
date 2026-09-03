@@ -39,7 +39,7 @@ Budgeto — локальное веб-приложение для учёта л�
 
 После публикации первого релиза установите готовую сборку без Python и Node.js:
 
-macOS или Linux (x64; на macOS также Apple Silicon):
+macOS на Apple Silicon или Linux x64:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xom9kxom9k/Budgeto/main/scripts/install.sh | bash
@@ -118,12 +118,12 @@ npm run build
 
 ## Публикация готовых сборок
 
-GitHub Actions собирает автономные приложения для macOS (Intel и Apple Silicon),
-Linux x64 и Windows x64 при отправке тега версии. Например, для версии `0.1.0`:
+GitHub Actions собирает автономные приложения для macOS на Apple Silicon,
+Linux x64 и Windows x64 при отправке тега версии. Например, для версии `0.1.1`:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 После завершения workflow в разделе Releases появятся архивы, которые используют

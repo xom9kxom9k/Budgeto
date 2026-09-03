@@ -11,7 +11,13 @@ case "$(uname -s)" in
 esac
 
 case "$(uname -m)" in
-  x86_64) architecture="x64" ;;
+  x86_64)
+    if [[ "$platform" == "macos" ]]; then
+      echo "Intel Mac builds are not published. Use a source installation instead." >&2
+      exit 1
+    fi
+    architecture="x64"
+    ;;
   arm64|aarch64)
     if [[ "$platform" != "macos" ]]; then
       echo "Linux ARM builds are not published yet." >&2
