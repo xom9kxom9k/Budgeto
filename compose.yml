@@ -1,0 +1,14 @@
+services:
+  budgeto:
+    build:
+      context: .
+    ports:
+      - "8765:8765"
+    environment:
+      BUDGET_DATA_DIR: /data
+    volumes:
+      - budgeto-data:/data
+    restart: unless-stopped
+
+volumes:
+  budgeto-data:

@@ -1,0 +1,12 @@
+.git
+.github
+.venv
+__pycache__
+*.pyc
+*.db
+*.db-journal
+budget_app.egg-info
+build
+dist
+frontend
+imports

@@ -57,6 +57,24 @@ irm https://raw.githubusercontent.com/xom9kxom9k/Budgeto/main/scripts/install.ps
 budgeto
 ```
 
+### Docker
+
+Подходит для macOS, Linux и Windows с [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+Склонируйте репозиторий и запустите:
+
+```bash
+docker compose up -d --build
+```
+
+Откройте [http://localhost:8765](http://localhost:8765). База данных хранится
+в Docker volume `budgeto-data`, поэтому не исчезает после перезапуска контейнера.
+
+Остановить приложение:
+
+```bash
+docker compose down
+```
+
 ### Из исходного кода
 
 Требуется Python 3.10+.
