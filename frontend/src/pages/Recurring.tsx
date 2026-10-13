@@ -203,7 +203,7 @@ export default function RecurringPage() {
             />
           </Field>
           <Field label="Сумма">
-            <Input type="number" step="0.01" min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+            <Input type="number" step="0.01" min="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
           </Field>
           <Field label={form.type === "transfer" ? "Счёт списания" : "Счёт"}>
             <Select

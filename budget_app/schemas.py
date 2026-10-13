@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import datetime as dt
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from budget_app.models import (
     AccountType,
@@ -14,6 +15,11 @@ from budget_app.models import (
 )
 
 
+CurrencyCode = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$")
+]
+
+
 class AccountBase(BaseModel):
     name: str
     type: AccountType = AccountType.cash
@@ -23,13 +29,13 @@ class AccountBase(BaseModel):
 
 
 class AccountCreate(AccountBase):
-    pass
+    currency: CurrencyCode = "RUB"
 
 
 class AccountUpdate(BaseModel):
     name: str | None = None
     type: AccountType | None = None
-    currency: str | None = None
+    currency: CurrencyCode | None = None
     initial_balance: float | None = None
     color: str | None = None
     archived: bool | None = None
@@ -70,7 +76,7 @@ class CategoryOut(CategoryBase):
 class TransactionBase(BaseModel):
     date: dt.date
     type: TransactionType
-    amount: float = Field(gt=0)
+    amount: float = Field(gt=0, allow_inf_nan=False)
     account_id: int
     to_account_id: int | None = None
     category_id: int | None = None
@@ -84,7 +90,7 @@ class TransactionCreate(TransactionBase):
 class TransactionUpdate(BaseModel):
     date: dt.date | None = None
     type: TransactionType | None = None
-    amount: float | None = None
+    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     account_id: int | None = None
     to_account_id: int | None = None
     category_id: int | None = None
@@ -102,7 +108,7 @@ class TransactionOut(TransactionBase):
 
 class RecurringRuleBase(BaseModel):
     type: TransactionType
-    amount: float = Field(gt=0)
+    amount: float = Field(gt=0, allow_inf_nan=False)
     account_id: int
     to_account_id: int | None = None
     category_id: int | None = None
@@ -114,11 +120,11 @@ class RecurringRuleBase(BaseModel):
 
 
 class RecurringRuleCreate(RecurringRuleBase):
-    pass
+    interval: int = Field(default=1, ge=1)
 
 
 class RecurringRuleUpdate(BaseModel):
-    amount: float | None = None
+    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     note: str | None = None
     end_date: dt.date | None = None
     active: bool | None = None

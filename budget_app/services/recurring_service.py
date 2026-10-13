@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from budget_app.models import Frequency, RecurringRule, Transaction
+from budget_app.models import Account, Frequency, RecurringRule, Transaction, TransactionType
+
+logger = logging.getLogger(__name__)
 
 
 def advance_date(date: dt.date, frequency: Frequency, interval: int) -> dt.date:
+    if interval < 1:
+        raise ValueError("Интервал должен быть не меньше 1")
     if frequency == Frequency.daily:
         return date + dt.timedelta(days=interval)
     if frequency == Frequency.weekly:
@@ -47,12 +52,27 @@ def process_due_recurring_rules(db: Session, today: dt.date | None = None) -> in
     """
     today = today or dt.date.today()
     created = 0
+    changed = False
 
     rules = db.execute(select(RecurringRule).where(RecurringRule.active.is_(True))).scalars().all()
     for rule in rules:
+        valid_accounts = db.get(Account, rule.account_id) is not None
+        if rule.type == TransactionType.transfer:
+            valid_accounts = (
+                valid_accounts
+                and rule.to_account_id is not None
+                and rule.to_account_id != rule.account_id
+                and db.get(Account, rule.to_account_id) is not None
+            )
+        if rule.interval < 1 or not valid_accounts:
+            rule.active = False
+            changed = True
+            logger.warning("Регулярное правило %s отключено: некорректный интервал или счёт", rule.id)
+            continue
         while rule.next_run_date <= today:
             if rule.end_date and rule.next_run_date > rule.end_date:
                 rule.active = False
+                changed = True
                 break
 
             db.add(
@@ -74,6 +94,6 @@ def process_due_recurring_rules(db: Session, today: dt.date | None = None) -> in
                 rule.active = False
                 break
 
-    if created:
+    if created or changed:
         db.commit()
     return created

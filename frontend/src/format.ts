@@ -1,9 +1,13 @@
 import type { Granularity, Period } from "./types";
 
 export function formatMoney(amount: number, currency = "RUB"): string {
+  const code = (currency || "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) {
+    return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(amount)} (проверьте валюту)`;
+  }
   return new Intl.NumberFormat("ru-RU", {
     style: "currency",
-    currency,
+    currency: code,
     maximumFractionDigits: 0,
   }).format(amount);
 }

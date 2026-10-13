@@ -31,8 +31,13 @@ def list_rules(db: Session = Depends(get_db)):
 def create_rule(payload: schemas.RecurringRuleCreate, db: Session = Depends(get_db)):
     if not db.get(Account, payload.account_id):
         raise HTTPException(400, "Счёт не найден")
-    if payload.type == TransactionType.transfer and not payload.to_account_id:
-        raise HTTPException(400, "Для перевода нужен счёт назначения")
+    if payload.type == TransactionType.transfer:
+        if not payload.to_account_id:
+            raise HTTPException(400, "Для перевода нужен счёт назначения")
+        if payload.to_account_id == payload.account_id:
+            raise HTTPException(400, "Счета перевода должны различаться")
+        if not db.get(Account, payload.to_account_id):
+            raise HTTPException(400, "Счёт назначения не найден")
     if payload.category_id and not db.get(Category, payload.category_id):
         raise HTTPException(400, "Категория не найдена")
 
@@ -48,6 +53,12 @@ def update_rule(rule_id: int, payload: schemas.RecurringRuleUpdate, db: Session 
     rule = db.get(RecurringRule, rule_id)
     if not rule:
         raise HTTPException(404, "Правило не найдено")
+    if "amount" in payload.model_fields_set and payload.amount is None:
+        raise HTTPException(422, "Сумма не может быть пустой")
+    if "active" in payload.model_fields_set and payload.active is None:
+        raise HTTPException(422, "Статус правила не может быть пустым")
+    if payload.active and rule.interval < 1:
+        raise HTTPException(400, "Правило содержит некорректный интервал — создайте новое правило")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(rule, field, value)
     db.commit()

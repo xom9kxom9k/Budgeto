@@ -66,10 +66,15 @@ export default function AccountsPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const currency = form.currency.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      setError("Укажите код валюты из трёх латинских букв, например RUB");
+      return;
+    }
     const payload = {
       name: form.name,
       type: form.type,
-      currency: form.currency,
+      currency,
       initial_balance: parseFloat(form.initial_balance || "0"),
       color: form.color,
     };
@@ -175,7 +180,7 @@ export default function AccountsPage() {
             />
           </Field>
           <Field label="Валюта">
-            <Input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} maxLength={3} />
+            <Input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} minLength={3} maxLength={3} pattern="[A-Z]{3}" required />
           </Field>
           <Field label="Начальный баланс">
             <Input

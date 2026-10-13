@@ -324,7 +324,7 @@ export default function TransactionsPage() {
             <Input
               type="number"
               step="0.01"
-              min="0"
+              min="0.01"
               value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })}
               required

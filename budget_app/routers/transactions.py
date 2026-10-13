@@ -3,7 +3,9 @@ from __future__ import annotations
 import datetime as dt
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -63,8 +65,15 @@ def _validate_refs(payload, db: Session) -> None:
             raise HTTPException(400, "Счета перевода должны различаться")
         if not db.get(Account, payload.to_account_id):
             raise HTTPException(400, "Счёт назначения не найден")
-    if payload.category_id and not db.get(Category, payload.category_id):
-        raise HTTPException(400, "Категория не найдена")
+        payload.category_id = None
+    else:
+        payload.to_account_id = None
+    if payload.category_id is not None:
+        category = db.get(Category, payload.category_id)
+        if not category:
+            raise HTTPException(400, "Категория не найдена")
+        if category.kind.value != payload.type.value:
+            raise HTTPException(400, "Категория не подходит для типа операции")
 
 
 @router.get("/import/template")
@@ -123,7 +132,14 @@ def update_transaction(tx_id: int, payload: schemas.TransactionUpdate, db: Sessi
     tx = db.get(Transaction, tx_id)
     if not tx:
         raise HTTPException(404, "Операция не найдена")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    data = {field: getattr(tx, field) for field in schemas.TransactionCreate.model_fields}
+    data.update(payload.model_dump(exclude_unset=True))
+    try:
+        validated = schemas.TransactionCreate.model_validate(data)
+    except ValidationError as exc:
+        raise HTTPException(422, jsonable_encoder(exc.errors(include_context=False))) from exc
+    _validate_refs(validated, db)
+    for field, value in validated.model_dump().items():
         setattr(tx, field, value)
     db.commit()
     db.refresh(tx)
