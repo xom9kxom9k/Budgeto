@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTheme } from "../theme";
 import { IconArrows, IconChart, IconDebt, IconLogo, IconRepeat, IconTag, IconTarget, IconWallet } from "./icons";
 import type { IconProps } from "./icons";
@@ -16,6 +16,7 @@ const NAV_ITEMS: { to: string; label: string; Icon: (props: IconProps) => JSX.El
 
 export default function Layout() {
   const { theme, toggleTheme } = useTheme();
+  const { pathname } = useLocation();
 
   return (
     <div className="flex min-h-screen">
@@ -72,7 +73,9 @@ export default function Layout() {
       </aside>
 
       <main className="min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8">
-        <Outlet />
+        <div key={pathname} className="motion-safe:animate-page-in">
+          <Outlet />
+        </div>
       </main>
     </div>
   );

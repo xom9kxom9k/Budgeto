@@ -15,10 +15,10 @@ import {
   YAxis,
 } from "recharts";
 import { api } from "../api";
-import PeriodPicker, { defaultPeriod } from "../components/PeriodPicker";
+import PeriodPicker from "../components/PeriodPicker";
 import { IconTarget, IconTrendDown, IconTrendUp, IconWallet } from "../components/icons";
 import { Card, EmptyState, PageHeader, ProgressBar, Segmented } from "../components/ui";
-import { formatDate, formatMoney, formatMonthLong, formatPoint, resolveGranularity } from "../format";
+import { formatDate, formatMoney, formatMonthLong, formatPoint, resolveGranularity, todayIso } from "../format";
 import { useTheme } from "../theme";
 import type {
   BudgetProgressItem,
@@ -57,6 +57,45 @@ const CHART_THEME = {
 };
 
 export default function Dashboard() {
+  const [allTime, setAllTime] = useState<Period | null>(null);
+  const [periodError, setPeriodError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api.analytics.firstTransactionDate()
+      .then((firstDate) => {
+        if (!active) return;
+        const today = todayIso();
+        const from = firstDate ?? today;
+        setAllTime({ from, to: from > today ? from : today });
+      })
+      .catch(() => {
+        if (active) setPeriodError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!allTime) {
+    return (
+      <div className="flex flex-col gap-5">
+        <PageHeader title="Дашборд" />
+        {periodError ? (
+          <EmptyState>Не удалось загрузить период операций</EmptyState>
+        ) : (
+          <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
+            Загружается период операций…
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return <DashboardContent allTime={allTime} />;
+}
+
+function DashboardContent({ allTime }: { allTime: Period }) {
   const { theme } = useTheme();
   const chart = CHART_THEME[theme];
   const tooltipStyle = {
@@ -67,7 +106,7 @@ export default function Dashboard() {
     boxShadow: "0 16px 40px -24px rgba(15,23,42,0.5)",
   };
 
-  const [period, setPeriod] = useState<Period>(defaultPeriod);
+  const [period, setPeriod] = useState(allTime);
   const [breakdownKind, setBreakdownKind] = useState<TransactionType>("expense");
   const [capitalScope, setCapitalScope] = useState<CapitalScope>("all");
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -116,7 +155,7 @@ export default function Dashboard() {
         subtitle={`${formatDate(period.from)} — ${formatDate(period.to)}`}
       />
 
-      <PeriodPicker value={period} onChange={setPeriod} />
+      <PeriodPicker value={period} allTime={allTime} onChange={setPeriod} />
 
       {!validPeriod ? (
         <EmptyState>Укажите корректный период: начало не может быть позже окончания</EmptyState>

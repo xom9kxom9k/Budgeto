@@ -5,14 +5,14 @@ import type { Period } from "../types";
 interface Preset {
   id: string;
   label: string;
-  build: () => Period;
+  build: (allTime: Period) => Period;
 }
 
 const PRESETS: Preset[] = [
   {
     id: "all-time",
     label: "Весь период",
-    build: () => ({ from: "1900-01-01", to: todayIso() }),
+    build: (allTime) => allTime,
   },
   {
     id: "current-month",
@@ -49,13 +49,10 @@ const PRESETS: Preset[] = [
   },
 ];
 
-export function defaultPeriod(): Period {
-  return PRESETS[0].build();
-}
-
-function matchPreset(period: Period): string | null {
-  const preset = PRESETS.find((p) => {
-    const candidate = p.build();
+function matchPreset(period: Period, allTime: Period): string | null {
+  if (period === allTime) return "all-time";
+  const preset = PRESETS.slice(1).find((p) => {
+    const candidate = p.build(allTime);
     return candidate.from === period.from && candidate.to === period.to;
   });
   return preset?.id ?? null;
@@ -63,12 +60,14 @@ function matchPreset(period: Period): string | null {
 
 export default function PeriodPicker({
   value,
+  allTime,
   onChange,
 }: {
   value: Period;
+  allTime: Period;
   onChange: (period: Period) => void;
 }) {
-  const activePreset = matchPreset(value);
+  const activePreset = matchPreset(value, allTime);
   const invalid = value.from > value.to;
 
   return (
@@ -77,7 +76,8 @@ export default function PeriodPicker({
         {PRESETS.map((preset) => (
           <button
             key={preset.id}
-            onClick={() => onChange(preset.build())}
+            aria-pressed={activePreset === preset.id}
+            onClick={() => onChange(preset.build(allTime))}
             className={`rounded-full px-3.5 py-1.5 text-[13px] font-medium transition duration-200 ease-spring ${
               activePreset === preset.id
                 ? "glass-raised text-slate-900 dark:text-white"

@@ -96,6 +96,16 @@ class RegressionTests(unittest.TestCase):
         data.update(changes)
         return self.request("POST", "/api/recurring", data, 201)
 
+    def test_dashboard_uses_earliest_operation_date(self):
+        path = "/api/analytics/first-transaction-date"
+        self.assertIsNone(self.request("GET", path))
+        self.transaction(date="2026-10-13")
+        destination = self.request("POST", "/api/accounts", {"name": "Наличные"}, 201)
+        first = self.transaction(date="2025-01-08", type="transfer", to_account_id=destination["id"])
+        self.assertEqual(self.request("GET", path), "2025-01-08")
+        self.request("DELETE", f"/api/transactions/{first['id']}", status=204)
+        self.assertEqual(self.request("GET", path), "2026-10-13")
+
     def test_invalid_amount_updates_leave_history_and_balance_intact(self):
         tx = self.transaction()
         for amount in (0, -10, None):

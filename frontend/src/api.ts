@@ -135,6 +135,7 @@ export const api = {
     remove: (id: number) => request<void>(`/recurring/${id}`, { method: "DELETE" }),
   },
   analytics: {
+    firstTransactionDate: () => request<string | null>("/analytics/first-transaction-date"),
     summary: (period: Period, capitalScope: string = "all") =>
       request<Summary>(`/analytics/summary?${periodQuery(period)}&capital_scope=${capitalScope}`),
     netWorthHistory: (period: Period, capitalScope: string = "all") =>

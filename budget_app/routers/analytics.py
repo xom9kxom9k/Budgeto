@@ -3,10 +3,11 @@ from __future__ import annotations
 import datetime as dt
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from budget_app.db import get_db
-from budget_app.models import TransactionType
+from budget_app.models import Transaction, TransactionType
 from budget_app.services import analytics_service
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
@@ -32,6 +33,11 @@ def get_capital_scope(
     if capital_scope not in CAPITAL_SCOPES:
         raise HTTPException(400, "Неизвестный состав капитала")
     return capital_scope
+
+
+@router.get("/first-transaction-date")
+def first_transaction_date(db: Session = Depends(get_db)) -> dt.date | None:
+    return db.scalar(select(func.min(Transaction.date)))
 
 
 @router.get("/summary")

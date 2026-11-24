@@ -37,6 +37,10 @@ export default {
         spring: "cubic-bezier(0.32, 0.72, 0, 1)",
       },
       keyframes: {
+        "page-in": {
+          from: { opacity: "0.5" },
+          to: { opacity: "1" },
+        },
         "fade-in": {
           from: { opacity: "0" },
           to: { opacity: "1" },
@@ -47,6 +51,7 @@ export default {
         },
       },
       animation: {
+        "page-in": "page-in 0.24s cubic-bezier(0.32, 0.72, 0, 1)",
         "fade-in": "fade-in 0.18s ease-out",
         "scale-in": "scale-in 0.28s cubic-bezier(0.32, 0.72, 0, 1)",
       },
