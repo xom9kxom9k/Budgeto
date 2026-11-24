@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import io
 import json
 import os
 import tempfile
@@ -17,6 +18,7 @@ try:
     from budget_app.main import app
     from budget_app.models import Account, Frequency, RecurringRule
     from budget_app.services.recurring_service import advance_date, process_due_recurring_rules
+    from budget_app.services.import_service import parse_xlsx
 finally:
     if _previous_data_dir is None:
         os.environ.pop("BUDGET_DATA_DIR", None)
@@ -26,6 +28,7 @@ finally:
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from openpyxl import Workbook
 
 
 class RegressionTests(unittest.TestCase):
@@ -264,6 +267,95 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/accounts")[0]["currency"], "")
         updated = self.request("PATCH", f"/api/accounts/{self.account_id}", {"currency": "RUB"})
         self.assertEqual(updated["currency"], "RUB")
+
+    def test_bulk_delete_requires_exact_phrase_and_clears_all_transaction_types(self):
+        destination = self.request("POST", "/api/accounts", {"name": "Наличные"}, 201)
+        category = self.request("POST", "/api/categories", {"name": "Магазин", "kind": "expense"}, 201)
+        rule = self.rule(category_id=category["id"], start_date="2028-01-01")
+        for fields in (
+            {"type": "income"},
+            {"category_id": category["id"]},
+            {"type": "transfer", "to_account_id": destination["id"]},
+        ):
+            self.transaction(**fields)
+        with self.sessions() as db:
+            process_due_recurring_rules(db, dt.date(2028, 1, 1))
+
+        self.request("DELETE", "/api/transactions", status=422)
+        self.request("DELETE", "/api/transactions", {"confirmation": "удалить все операции"}, 400)
+        self.assertEqual(len(self.request("GET", "/api/transactions")), 4)
+        self.request("DELETE", "/api/transactions?type=expense", {
+            "confirmation": "УДАЛИТЬ ВСЕ ОПЕРАЦИИ",
+        }, 204)
+        self.assertEqual(self.request("GET", "/api/transactions"), [])
+        accounts = {account["id"]: account for account in self.request("GET", "/api/accounts")}
+        self.assertEqual(accounts[self.account_id]["balance"], 1000)
+        self.assertEqual(accounts[destination["id"]]["balance"], 0)
+        self.assertEqual(self.request("GET", "/api/categories"), [category])
+        recurring = self.request("GET", "/api/recurring")[0]
+        self.assertEqual(recurring["id"], rule["id"])
+        self.assertEqual(recurring["next_run_date"], "2028-01-02")
+
+    def test_both_excel_formats_match_category_forms_and_flag_unknown_names(self):
+        shop = self.request("POST", "/api/categories", {"name": "Магазин", "kind": "expense"}, 201)
+        for name, kind in (
+            ("Магазины", "income"), ("Транспорт", "income"),
+            ("Ремонт", "expense"), ("Зелёный магазин", "expense"),
+            ("МАГАЗИН", "expense"), ("Банк", "expense"), ("Банка", "expense"),
+        ):
+            category = self.request("POST", "/api/categories", {"name": name, "kind": kind}, 201)
+            if name == "МАГАЗИН":
+                self.request("PATCH", f"/api/categories/{category['id']}", {"archived": True})
+
+        for finance_export in (False, True):
+            with self.subTest(finance_export=finance_export):
+                workbook = Workbook()
+                sheet = workbook.active
+                if finance_export:
+                    sheet.title = "Расходы"
+                    sheet.append(["Дата и время", "Категория", "Счёт", "Сумма в валюте учета"])
+                else:
+                    sheet.append(["Дата", "Тип", "Категория", "Счёт", "Сумма"])
+                for name in (
+                    " МАГАЗИНЫ ", "ремонт", "Зеленые  магазины", "Транспорт", "Хобби", "Банки", "Банк", "",
+                ):
+                    prefix = ["2026-10-13"] if finance_export else ["2026-10-13", "Расход"]
+                    sheet.append([*prefix, name, "Карта", 100])
+                content = io.BytesIO()
+                workbook.save(content)
+                with self.sessions() as db:
+                    rows = parse_xlsx(content.getvalue(), db)["rows"]
+                self.assertEqual([row["valid"] for row in rows], [True, True, True, False, False, False, True, True])
+                self.assertEqual(rows[0]["category_id"], shop["id"])
+                self.assertEqual(rows[0]["source_category_name"], "МАГАЗИНЫ")
+                self.assertEqual(rows[2]["category_name"], "Зелёный магазин")
+                self.assertEqual(rows[4]["source_category_name"], "Хобби")
+                self.assertIsNone(rows[4]["category_id"])
+                self.assertIsNone(rows[5]["category_id"])
+                self.assertEqual(rows[6]["category_name"], "Банк")
+
+    def test_import_creates_confirmed_categories_once_per_kind(self):
+        item = {
+            "date": "2026-10-13", "type": "expense", "amount": 100,
+            "account_id": self.account_id, "new_category_name": "Хобби",
+        }
+        self.request("POST", "/api/transactions/import", {
+            "items": [item, {**item, "account_id": 999}],
+        }, 400)
+        self.assertEqual(self.request("GET", "/api/categories"), [])
+        self.assertEqual(self.request("GET", "/api/transactions"), [])
+
+        imported = self.request("POST", "/api/transactions/import", {
+            "items": [item, {**item, "new_category_name": " хобби "}, {**item, "type": "income"}],
+        }, 201)["transactions"]
+        expense, second_expense, income = imported
+        self.assertEqual(expense["category_id"], second_expense["category_id"])
+        self.assertNotEqual(expense["category_id"], income["category_id"])
+        self.assertEqual(len(self.request("GET", "/api/categories")), 2)
+
+        again = self.request("POST", "/api/transactions/import", {"items": [item]}, 201)
+        self.assertEqual(again["transactions"][0]["category_id"], expense["category_id"])
+        self.assertEqual(len(self.request("GET", "/api/categories")), 2)
 
 
 if __name__ == "__main__":

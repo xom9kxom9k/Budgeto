@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from budget_app import schemas
@@ -104,7 +104,15 @@ async def import_preview(file: UploadFile = File(...), db: Session = Depends(get
 
 @router.post("/import", response_model=schemas.ImportConfirmOut, status_code=201)
 def import_confirm(payload: schemas.ImportConfirmRequest, db: Session = Depends(get_db)):
+    if any(item.new_category_name is not None for item in payload.items):
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     for item in payload.items:
+        if item.new_category_name is not None and (
+            item.type == TransactionType.transfer or item.category_id is not None
+        ):
+            raise HTTPException(
+                400, "Новую категорию можно указать только для дохода или расхода без выбранной категории"
+            )
         _validate_refs(item, db)
 
     created = import_service.create_from_import(
@@ -144,6 +152,14 @@ def update_transaction(tx_id: int, payload: schemas.TransactionUpdate, db: Sessi
     db.commit()
     db.refresh(tx)
     return _to_out(tx)
+
+
+@router.delete("", status_code=204)
+def delete_all_transactions(payload: schemas.TransactionDeleteAllRequest, db: Session = Depends(get_db)):
+    if payload.confirmation != "УДАЛИТЬ ВСЕ ОПЕРАЦИИ":
+        raise HTTPException(400, "Фраза подтверждения не совпадает")
+    db.execute(delete(Transaction))
+    db.commit()
 
 
 @router.delete("/{tx_id}", status_code=204)

@@ -5,7 +5,8 @@
   Дата | Тип | Сумма | Счёт | Счёт назначения | Категория | Заметка
 
 Тип: Доход / Расход / Перевод (также принимаются income / expense / transfer).
-Счета и категории сопоставляются по названию без учёта регистра.
+Счета сопоставляются по названию без учёта регистра. Для категорий также
+учитываются написание через «е»/«ё» и распространённые окончания множественного числа.
 
 Поддерживаются книги с несколькими листами: сервис сам находит лист, в котором
 есть таблица операций. Также поддерживается выгрузка приложения «Финансы» с
@@ -17,6 +18,7 @@ from __future__ import annotations
 import datetime as dt
 import io
 import re
+from functools import cache
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
@@ -24,7 +26,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from budget_app.models import Account, Category, Transaction, TransactionType
+from budget_app.models import Account, Category, CategoryKind, Transaction, TransactionType
 
 HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "date": ("дата", "date", "день"),
@@ -112,23 +114,63 @@ def _lookup_account(accounts: dict[str, Account], name: str) -> Account | None:
     return accounts.get(_norm_key(name))
 
 
-def _lookup_category(
-    categories: dict[tuple[str, str], Category],
-    name: str,
-    kind: str | None,
-) -> Category | None:
-    if not name:
+def _category_key(name: str) -> str:
+    return re.sub(r"\s*[-‐‑–—]\s*", "-", _norm_key(name).replace("ё", "е"))
+
+
+def _is_plural_of(plural: str, singular: str) -> bool:
+    if len(singular) < 3 or not re.fullmatch(r"[а-я]+", singular) or not re.fullmatch(r"[а-я]+", plural):
+        return False
+    for ending, plural_ending in (
+        ("ый", "ые"), ("ий", "ие"), ("ой", "ые"),
+        ("ая", "ые"), ("яя", "ие"), ("ое", "ые"), ("ее", "ие"),
+        ("я", "и"), ("ь", "и"), ("й", "и"), ("о", "а"), ("е", "я"),
+    ):
+        if singular.endswith(ending) and plural == singular[:-len(ending)] + plural_ending:
+            return True
+    stem = singular[:-1] if singular.endswith("а") else singular
+    if stem[-1] in "бвгджзклмнпрстфхцчшщ":
+        ending = "и" if stem[-1] in "гкхжчшщ" else "ы"
+        return plural == stem + ending
+    return False
+
+
+def _same_category_form(left: str, right: str) -> bool:
+    words_left = left.replace("-", " ").split()
+    words_right = right.replace("-", " ").split()
+    if len(words_left) != len(words_right):
+        return False
+    return all(
+        a == b or _is_plural_of(a, b) or _is_plural_of(b, a)
+        for a, b in zip(words_left, words_right)
+    )
+
+
+def _category_lookup(db: Session):
+    categories = db.scalars(select(Category).where(Category.archived.is_(False))).all()
+    by_kind = {
+        kind: [(category, _category_key(category.name)) for category in categories if category.kind == kind]
+        for kind in CategoryKind
+    }
+
+    @cache
+    def lookup(name: str, tx_type: TransactionType | None) -> Category | None:
+        if not name or tx_type not in (TransactionType.expense, TransactionType.income):
+            return None
+        candidates = by_kind[CategoryKind(tx_type.value)]
+        raw_key = _norm_key(name)
+        key = _category_key(name)
+        for matches in (
+            lambda category, _: _norm_key(category.name) == raw_key,
+            lambda _, candidate: candidate == key,
+            lambda _, candidate: _same_category_form(candidate, key),
+        ):
+            found = [category for category, candidate in candidates if matches(category, candidate)]
+            if found:
+                return found[0] if len(found) == 1 else None
         return None
-    key_name = _norm_key(name)
-    if kind:
-        exact = categories.get((key_name, kind))
-        if exact:
-            return exact
-    # если kind не подошёл — берём первое совпадение по имени
-    for (n, _), cat in categories.items():
-        if n == key_name:
-            return cat
-    return None
+
+    return lookup
 
 
 def _finance_header_columns(
@@ -201,10 +243,7 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
         _norm_key(a.name): a
         for a in db.execute(select(Account).where(Account.archived.is_(False))).scalars().all()
     }
-    categories = {
-        (_norm_key(c.name), c.kind.value): c
-        for c in db.execute(select(Category).where(Category.archived.is_(False))).scalars().all()
-    }
+    find_category = _category_lookup(db)
 
     preview: list[dict[str, Any]] = []
     found_sheets = 0
@@ -259,7 +298,7 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
             category_name = _norm(cell("category"))
             note_parts = [_norm(cell("note")), _norm(cell("tags"))]
             note = " · ".join(part for part in note_parts if part) or None
-            category = None
+            category = find_category(category_name, tx_type)
 
             if tx_type == TransactionType.transfer:
                 if to_account is None:
@@ -278,9 +317,8 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                         f"Конвертация {from_currency} → {to_currency}: импортируется сумма списания"
                     )
             elif category_name:
-                category = _lookup_category(categories, category_name, tx_type.value)
                 if category is None:
-                    errors.append(f"Категория «{category_name}» не найдена")
+                    errors.append(f"Уточните категорию «{category_name}»")
 
             preview.append(
                 {
@@ -294,6 +332,7 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                     "to_account_name": to_account.name if to_account else (to_account_name or None),
                     "category_id": category.id if category else None,
                     "category_name": category.name if category else (category_name or None),
+                    "source_category_name": category_name or None,
                     "note": note,
                     "valid": len(errors) == 0,
                     "errors": errors,
@@ -353,10 +392,7 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
         _norm_key(a.name): a
         for a in db.execute(select(Account).where(Account.archived.is_(False))).scalars().all()
     }
-    categories = {
-        (_norm_key(c.name), c.kind.value): c
-        for c in db.execute(select(Category).where(Category.archived.is_(False))).scalars().all()
-    }
+    find_category = _category_lookup(db)
 
     preview: list[dict[str, Any]] = []
     for row_number, row in enumerate(rows_iter, start=header_row + 1):
@@ -397,7 +433,7 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
         category_name = _norm(cell("category"))
         note = _norm(cell("note")) or None
 
-        category = None
+        category = find_category(category_name, tx_type)
         if tx_type == TransactionType.transfer:
             if not to_account_name:
                 errors.append("Для перевода нужен счёт назначения")
@@ -410,14 +446,8 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
         else:
             if to_account_name:
                 warnings.append("Счёт назначения указан только для переводов")
-            if category_name and tx_type is not None:
-                category = _lookup_category(categories, category_name, tx_type.value)
-                if category is None:
-                    errors.append(f"Категория «{category_name}» не найдена")
-                elif category.kind.value != tx_type.value:
-                    errors.append(
-                        f"Категория «{category_name}» не подходит для типа «{tx_type.value}»"
-                    )
+            if category_name and tx_type is not None and category is None:
+                errors.append(f"Уточните категорию «{category_name}»")
 
         preview.append(
             {
@@ -431,6 +461,7 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
                 "to_account_name": to_account.name if to_account else (to_account_name or None),
                 "category_id": category.id if category else None,
                 "category_name": category.name if category else (category_name or None),
+                "source_category_name": category_name or None,
                 "note": note,
                 "valid": len(errors) == 0,
                 "errors": errors,
@@ -449,16 +480,33 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
 
 def create_from_import(db: Session, items: list[dict[str, Any]]) -> list[Transaction]:
     """Создаёт операции из уже проверенных строк импорта."""
+    categories: dict[tuple[str, CategoryKind], Category] = {}
+    if any(item.get("new_category_name") for item in items):
+        for category in db.scalars(select(Category).where(Category.archived.is_(False)).order_by(Category.id)):
+            categories.setdefault((_category_key(category.name), category.kind), category)
+
     created: list[Transaction] = []
     for item in items:
         tx_type = TransactionType(item["type"])
+        category_id = item.get("category_id")
+        new_category_name = item.get("new_category_name")
+        if new_category_name:
+            kind = CategoryKind(tx_type.value)
+            key = (_category_key(new_category_name), kind)
+            category = categories.get(key)
+            if category is None:
+                category = Category(name=_norm(new_category_name), kind=kind)
+                db.add(category)
+                db.flush([category])
+                categories[key] = category
+            category_id = category.id
         tx = Transaction(
             date=dt.date.fromisoformat(item["date"]),
             type=tx_type,
             amount=float(item["amount"]),
             account_id=int(item["account_id"]),
             to_account_id=int(item["to_account_id"]) if tx_type == TransactionType.transfer else None,
-            category_id=int(item["category_id"]) if item.get("category_id") and tx_type != TransactionType.transfer else None,
+            category_id=category_id if tx_type != TransactionType.transfer else None,
             note=item.get("note") or None,
         )
         db.add(tx)

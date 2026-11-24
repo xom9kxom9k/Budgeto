@@ -32,6 +32,7 @@ const AMOUNT_SIGNS: Record<TransactionType, string> = {
 };
 
 const PAGE_SIZE = 200;
+const DELETE_ALL_CONFIRMATION = "УДАЛИТЬ ВСЕ ОПЕРАЦИИ";
 
 interface FormState {
   id?: number;
@@ -57,13 +58,17 @@ function emptyForm(): FormState {
 }
 
 export default function TransactionsPage() {
-  const { accounts, categories } = useAppData();
+  const { accounts, categories, refreshAccounts, refreshAll } = useAppData();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm());
   const [error, setError] = useState<string | null>(null);
 
@@ -166,6 +171,34 @@ export default function TransactionsPage() {
     load();
   }
 
+  function openDeleteAll() {
+    setDeleteConfirmation("");
+    setDeleteError(null);
+    setDeleteAllOpen(true);
+  }
+
+  function closeDeleteAll() {
+    if (!deletingAll) setDeleteAllOpen(false);
+  }
+
+  async function removeAll(event: React.FormEvent) {
+    event.preventDefault();
+    if (deletingAll || deleteConfirmation !== DELETE_ALL_CONFIRMATION) return;
+    setDeletingAll(true);
+    setDeleteError(null);
+    try {
+      await api.transactions.removeAll(deleteConfirmation);
+      setTransactions([]);
+      setDeleteAllOpen(false);
+      load();
+      refreshAccounts().catch((err: Error) => alert(err.message));
+    } catch (err) {
+      setDeleteError((err as Error).message);
+    } finally {
+      setDeletingAll(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -221,6 +254,15 @@ export default function TransactionsPage() {
             { value: "transfer", label: "Перевод" },
           ]}
         />
+        <Button
+          variant="ghost"
+          className="text-negative dark:text-negative"
+          onClick={openDeleteAll}
+          disabled={loading || loadingMore}
+        >
+          <IconTrash className="h-4 w-4" />
+          Удалить все операции
+        </Button>
       </div>
 
       <div className="glass overflow-hidden rounded-3xl">
@@ -376,10 +418,49 @@ export default function TransactionsPage() {
         </form>
       </Modal>
 
+      <Modal open={deleteAllOpen} onClose={closeDeleteAll} title="Удалить все операции">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={removeAll}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") closeDeleteAll();
+          }}
+        >
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Вся история доходов, расходов и переводов будет удалена независимо от выбранных
+            фильтров. Балансы счетов пересчитаются. Отменить удаление нельзя.
+          </p>
+          <label className="flex flex-col gap-2 text-sm text-slate-700 dark:text-slate-200">
+            <span>Введите <strong>{DELETE_ALL_CONFIRMATION}</strong></span>
+            <Input
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              value={deleteConfirmation}
+              onChange={(event) => setDeleteConfirmation(event.target.value)}
+              disabled={deletingAll}
+            />
+          </label>
+          {deleteError && <p role="alert" className="text-sm text-negative">{deleteError}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={closeDeleteAll} disabled={deletingAll}>
+              Отмена
+            </Button>
+            <Button variant="danger" type="submit"
+              disabled={deletingAll || deleteConfirmation !== DELETE_ALL_CONFIRMATION}>
+              {deletingAll ? "Удаляю…" : "Удалить все операции"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       <ImportTransactionsModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onImported={load}
+        onImported={() => {
+          load();
+          refreshAll().catch((err: Error) => alert(err.message));
+        }}
         accounts={accounts.filter((a) => !a.archived)}
         categories={categories}
       />

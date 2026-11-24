@@ -19,6 +19,7 @@ const TYPE_PILLS: Record<TransactionType, string> = {
 
 interface DraftRow extends ImportPreviewRow {
   key: string;
+  categoryChoice?: "none" | "new";
 }
 
 function validateRow(row: DraftRow, accounts: Account[], categories: Category[]): string[] {
@@ -36,6 +37,8 @@ function validateRow(row: DraftRow, accounts: Account[], categories: Category[])
     const cat = categories.find((c) => c.id === row.category_id);
     if (!cat) errors.push("Категория не найдена");
     else if (row.type && cat.kind !== row.type) errors.push("Категория не подходит для выбранного типа");
+  } else if (row.source_category_name && !row.categoryChoice) {
+    errors.push("Уточните категорию из файла");
   }
   return errors;
 }
@@ -146,13 +149,26 @@ export default function ImportTransactionsModal({
         if (patch.to_account_id != null) {
           next.to_account_name = accounts.find((a) => a.id === patch.to_account_id)?.name ?? null;
         }
-        if (patch.category_id !== undefined) {
-          next.category_name =
-            patch.category_id == null
-              ? null
-              : categories.find((c) => c.id === patch.category_id)?.name ?? null;
-        }
         return next;
+      })
+    );
+  }
+
+  function chooseCategory(row: DraftRow, value: string) {
+    const categoryChoice = value === "new" || value === "none" ? value : undefined;
+    const category_id = categoryChoice ? null : Number(value);
+    setRows((current) =>
+      current.map((candidate) => {
+        const sameUnresolvedCategory =
+          row.source_category_name &&
+          !row.category_id &&
+          !row.categoryChoice &&
+          candidate.source_category_name === row.source_category_name &&
+          candidate.type === row.type &&
+          !candidate.category_id &&
+          !candidate.categoryChoice;
+        if (candidate.key !== row.key && !sameUnresolvedCategory) return candidate;
+        return { ...candidate, category_id, categoryChoice };
       })
     );
   }
@@ -178,6 +194,9 @@ export default function ImportTransactionsModal({
           account_id: row.account_id!,
           to_account_id: row.type === "transfer" ? row.to_account_id : null,
           category_id: row.type === "transfer" ? null : row.category_id,
+          new_category_name: row.type !== "transfer" && row.categoryChoice === "new"
+            ? row.source_category_name
+            : null,
           note: row.note,
         }))
       );
@@ -193,7 +212,9 @@ export default function ImportTransactionsModal({
   return (
     <Modal
       open={open}
-      onClose={handleClose}
+      onClose={() => {
+        if (!saving) handleClose();
+      }}
       title="Импорт из Excel"
       size={step === "preview" ? "full" : "md"}
     >
@@ -264,9 +285,8 @@ export default function ImportTransactionsModal({
             <div className="flex gap-2">
               <Button
                 variant="secondary"
-                onClick={() => {
-                  reset();
-                }}
+                onClick={reset}
+                disabled={saving}
               >
                 Другой файл
               </Button>
@@ -323,6 +343,7 @@ export default function ImportTransactionsModal({
                                 updateRow(row.key, {
                                   type: (type || null) as TransactionType | null,
                                   category_id: null,
+                                  categoryChoice: undefined,
                                 })
                               }
                               className="min-w-[130px] rounded-xl"
@@ -380,21 +401,30 @@ export default function ImportTransactionsModal({
                                 ]}
                               />
                             ) : (
-                              <Select
-                                value={row.category_id != null ? String(row.category_id) : ""}
-                                onChange={(categoryId) =>
-                                  updateRow(row.key, {
-                                    category_id: categoryId ? Number(categoryId) : null,
-                                  })
-                                }
-                                className="min-w-[150px] rounded-xl"
-                                fullWidth={false}
-                                placeholder="Без категории"
-                                options={[
-                                  { value: "", label: "Без категории" },
-                                  ...catsForType.map((c) => ({ value: String(c.id), label: c.name })),
-                                ]}
-                              />
+                              <>
+                                <Select
+                                  value={row.category_id != null ? String(row.category_id) :
+                                    row.categoryChoice ?? (row.source_category_name ? "" : "none")}
+                                  onChange={(value) => chooseCategory(row, value)}
+                                  className="min-w-[150px] rounded-xl"
+                                  fullWidth={false}
+                                  placeholder="Выберите категорию"
+                                  options={[
+                                    ...(row.type && !row.category_id && row.source_category_name &&
+                                      Array.from(row.source_category_name).length <= 120
+                                      ? [{ value: "new", label: `Создать «${row.source_category_name}»` }]
+                                      : []),
+                                    ...catsForType.map((c) => ({ value: String(c.id), label: c.name })),
+                                    { value: "none", label: "Без категории" },
+                                  ]}
+                                />
+                                {row.source_category_name && row.source_category_name !==
+                                  catsForType.find((c) => c.id === row.category_id)?.name && (
+                                  <div className="mt-1 max-w-[190px] break-words text-xs text-slate-500 dark:text-slate-400">
+                                    В файле «{row.source_category_name}»
+                                  </div>
+                                )}
+                              </>
                             )}
                           </td>
                           <td className="px-3 py-2">
@@ -459,8 +489,8 @@ export default function ImportTransactionsModal({
           {error && <p className="text-sm text-negative">{error}</p>}
 
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            Импортируются только строки без ошибок. Исправьте поля в таблице или удалите лишние
-            строки.
+            Импортируются только строки без ошибок. Выбор категории применяется к неразобранным
+            строкам с тем же названием и типом операции.
           </p>
         </div>
       )}

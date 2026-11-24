@@ -143,6 +143,7 @@ export interface ImportPreviewRow {
   to_account_name: string | null;
   category_id: number | null;
   category_name: string | null;
+  source_category_name: string | null;
   note: string | null;
   valid: boolean;
   errors: string[];
@@ -163,5 +164,6 @@ export interface ImportConfirmItem {
   account_id: number;
   to_account_id?: number | null;
   category_id?: number | null;
+  new_category_name?: string | null;
   note?: string | null;
 }

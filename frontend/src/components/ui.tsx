@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, useId } from "react";
 import { DatePicker } from "./DatePicker";
 import { IconClose, IconInbox, IconMoon, IconSun } from "./icons";
 import { Select } from "./Select";
@@ -171,6 +171,7 @@ export function Modal({
   children: ReactNode;
   size?: "md" | "xl" | "full";
 }) {
+  const titleId = useId();
   if (!open) return null;
   const widths = {
     md: "max-w-lg",
@@ -183,11 +184,14 @@ export function Modal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className={`glass max-h-[90vh] w-full ${widths[size]} animate-scale-in overflow-y-auto rounded-[26px] p-6`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-5 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
             {title}
           </h2>
           <IconButton title="Закрыть" onClick={onClose}>

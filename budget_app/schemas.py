@@ -87,6 +87,10 @@ class TransactionCreate(TransactionBase):
     pass
 
 
+class TransactionDeleteAllRequest(BaseModel):
+    confirmation: str
+
+
 class TransactionUpdate(BaseModel):
     date: dt.date | None = None
     type: TransactionType | None = None
@@ -155,6 +159,7 @@ class ImportPreviewRow(BaseModel):
     to_account_name: str | None = None
     category_id: int | None = None
     category_name: str | None = None
+    source_category_name: str | None = None
     note: str | None = None
     valid: bool
     errors: list[str] = []
@@ -175,6 +180,9 @@ class ImportConfirmItem(BaseModel):
     account_id: int
     to_account_id: int | None = None
     category_id: int | None = None
+    new_category_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ] | None = None
     note: str | None = None
 
 

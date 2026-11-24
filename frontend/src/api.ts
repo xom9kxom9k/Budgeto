@@ -78,6 +78,8 @@ export const api = {
     update: (id: number, data: Partial<Transaction>) =>
       request<Transaction>(`/transactions/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
     remove: (id: number) => request<void>(`/transactions/${id}`, { method: "DELETE" }),
+    removeAll: (confirmation: string) =>
+      request<void>("/transactions", { method: "DELETE", body: JSON.stringify({ confirmation }) }),
     importPreview: async (file: File) => {
       const body = new FormData();
       body.append("file", file);
