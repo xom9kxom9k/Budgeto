@@ -26,13 +26,15 @@ function validateRow(row: DraftRow, accounts: Account[], categories: Category[])
   const errors: string[] = [];
   if (!row.date) errors.push("Укажите дату");
   if (!row.type) errors.push("Укажите тип");
-  if (row.amount == null || row.amount <= 0) errors.push("Сумма должна быть больше нуля");
+  if (row.amount == null || !Number.isFinite(row.amount) || row.amount < 1) errors.push("Минимальная сумма операции — 1 ₽");
+  if (row.unsupported_currency) errors.push("Поддерживаются только рублёвые операции");
   if (!row.account_id) errors.push("Выберите счёт");
   else if (!accounts.some((a) => a.id === row.account_id)) errors.push("Счёт не найден");
 
   if (row.type === "transfer") {
     if (!row.to_account_id) errors.push("Выберите счёт назначения");
     else if (row.to_account_id === row.account_id) errors.push("Счета перевода должны различаться");
+    else if (!accounts.some((a) => a.id === row.to_account_id)) errors.push("Счёт назначения не найден");
   } else if (row.category_id) {
     const cat = categories.find((c) => c.id === row.category_id);
     if (!cat) errors.push("Категория не найдена");
@@ -457,7 +459,7 @@ export default function ImportTransactionsModal({
                             <Input
                               type="number"
                               step="0.01"
-                              min="0"
+                              min="1"
                               value={row.amount ?? ""}
                               onChange={(e) =>
                                 updateRow(row.key, {

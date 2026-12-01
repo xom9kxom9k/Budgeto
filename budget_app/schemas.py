@@ -16,8 +16,10 @@ from budget_app.models import (
 
 
 CurrencyCode = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$")
+    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"(?i)^RUB$")
 ]
+MIN_OPERATION_AMOUNT = 1
+OperationAmount = Annotated[float, Field(ge=MIN_OPERATION_AMOUNT, allow_inf_nan=False)]
 
 
 class AccountBase(BaseModel):
@@ -76,7 +78,7 @@ class CategoryOut(CategoryBase):
 class TransactionBase(BaseModel):
     date: dt.date
     type: TransactionType
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: float = Field(allow_inf_nan=False)
     account_id: int
     to_account_id: int | None = None
     category_id: int | None = None
@@ -84,7 +86,7 @@ class TransactionBase(BaseModel):
 
 
 class TransactionCreate(TransactionBase):
-    pass
+    amount: OperationAmount
 
 
 class TransactionDeleteAllRequest(BaseModel):
@@ -94,7 +96,7 @@ class TransactionDeleteAllRequest(BaseModel):
 class TransactionUpdate(BaseModel):
     date: dt.date | None = None
     type: TransactionType | None = None
-    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    amount: OperationAmount | None = None
     account_id: int | None = None
     to_account_id: int | None = None
     category_id: int | None = None
@@ -112,7 +114,7 @@ class TransactionOut(TransactionBase):
 
 class RecurringRuleBase(BaseModel):
     type: TransactionType
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: float = Field(allow_inf_nan=False)
     account_id: int
     to_account_id: int | None = None
     category_id: int | None = None
@@ -121,14 +123,16 @@ class RecurringRuleBase(BaseModel):
     interval: int = 1
     start_date: dt.date
     end_date: dt.date | None = None
+    monthly_day: int | None = Field(default=None, ge=1, le=31)
 
 
 class RecurringRuleCreate(RecurringRuleBase):
+    amount: OperationAmount
     interval: int = Field(default=1, ge=1)
 
 
 class RecurringRuleUpdate(BaseModel):
-    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    amount: OperationAmount | None = None
     note: str | None = None
     end_date: dt.date | None = None
     active: bool | None = None
@@ -141,11 +145,6 @@ class RecurringRuleOut(RecurringRuleBase):
     active: bool
     account_name: str | None = None
     category_name: str | None = None
-
-
-class BudgetSet(BaseModel):
-    category_id: int
-    monthly_limit: float = Field(ge=0)
 
 
 class ImportPreviewRow(BaseModel):
@@ -162,6 +161,7 @@ class ImportPreviewRow(BaseModel):
     source_category_name: str | None = None
     note: str | None = None
     valid: bool
+    unsupported_currency: bool = False
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -176,7 +176,7 @@ class ImportPreviewOut(BaseModel):
 class ImportConfirmItem(BaseModel):
     date: dt.date
     type: TransactionType
-    amount: float = Field(gt=0)
+    amount: OperationAmount
     account_id: int
     to_account_id: int | None = None
     category_id: int | None = None
@@ -206,8 +206,8 @@ class DebtBase(BaseModel):
 
 
 class DebtCreate(DebtBase):
-    account_id: int | None = None
-    record_on_account: bool = False
+    counterparty_type: CounterpartyType = CounterpartyType.person
+    started_on: dt.date = Field(default_factory=dt.date.today)
 
 
 class DebtOut(DebtBase):
@@ -222,8 +222,6 @@ class DebtOut(DebtBase):
 class DebtPaymentCreate(BaseModel):
     date: dt.date
     amount: float = Field(gt=0)
-    account_id: int | None = None
-    record_on_account: bool = False
     note: str | None = None
 
 

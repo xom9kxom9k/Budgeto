@@ -20,3 +20,12 @@ frontend/node_modules/
 
 # IDE
 .DS_Store
+
+# Правила vibecoding-rules
+node_modules/
+.nuxt/
+.output/
+.env
+.env.*
+!.env.example
+*.log

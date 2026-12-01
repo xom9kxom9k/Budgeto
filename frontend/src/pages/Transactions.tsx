@@ -59,6 +59,8 @@ function emptyForm(): FormState {
 
 export default function TransactionsPage() {
   const { accounts, categories, refreshAccounts, refreshAll } = useAppData();
+  const rubleAccounts = accounts.filter((account) => account.currency === "RUB");
+  const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -95,6 +97,11 @@ export default function TransactionsPage() {
   };
 
   useEffect(load, [filterAccount, filterCategory, filterType]);
+
+  function reloadAfterChange() {
+    load();
+    refreshAccounts().catch((err: Error) => alert(err.message));
+  }
 
   const loadMore = async () => {
     setLoadingMore(true);
@@ -159,7 +166,7 @@ export default function TransactionsPage() {
         await api.transactions.create(payload);
       }
       setModalOpen(false);
-      load();
+      reloadAfterChange();
     } catch (err) {
       setError((err as Error).message);
     }
@@ -168,7 +175,7 @@ export default function TransactionsPage() {
   async function remove(id: number) {
     if (!confirm("Удалить операцию?")) return;
     await api.transactions.remove(id);
-    load();
+    reloadAfterChange();
   }
 
   function openDeleteAll() {
@@ -190,8 +197,7 @@ export default function TransactionsPage() {
       await api.transactions.removeAll(deleteConfirmation);
       setTransactions([]);
       setDeleteAllOpen(false);
-      load();
-      refreshAccounts().catch((err: Error) => alert(err.message));
+      reloadAfterChange();
     } catch (err) {
       setDeleteError((err as Error).message);
     } finally {
@@ -313,7 +319,7 @@ export default function TransactionsPage() {
                   className={`whitespace-nowrap px-5 py-3 text-right font-medium tabular-nums ${AMOUNT_TONES[tx.type]}`}
                 >
                   {AMOUNT_SIGNS[tx.type]}
-                  {formatMoney(tx.amount)}
+                  {formatMoney(tx.amount, currencyByAccount.get(tx.account_id))}
                 </td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex justify-end gap-0.5">
@@ -366,7 +372,7 @@ export default function TransactionsPage() {
             <Input
               type="number"
               step="0.01"
-              min="0.01"
+              min="1"
               value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })}
               required
@@ -377,7 +383,7 @@ export default function TransactionsPage() {
               value={form.account_id}
               onChange={(account_id) => setForm({ ...form, account_id })}
               placeholder="Выберите счёт"
-              options={accounts.map((a) => ({ value: String(a.id), label: a.name }))}
+              options={rubleAccounts.map((a) => ({ value: String(a.id), label: a.name }))}
             />
           </Field>
           {form.type === "transfer" && (
@@ -386,7 +392,7 @@ export default function TransactionsPage() {
                 value={form.to_account_id}
                 onChange={(to_account_id) => setForm({ ...form, to_account_id })}
                 placeholder="Выберите счёт"
-                options={accounts
+                options={rubleAccounts
                   .filter((a) => String(a.id) !== form.account_id)
                   .map((a) => ({ value: String(a.id), label: a.name }))}
               />
@@ -461,7 +467,7 @@ export default function TransactionsPage() {
           load();
           refreshAll().catch((err: Error) => alert(err.message));
         }}
-        accounts={accounts.filter((a) => !a.archived)}
+        accounts={rubleAccounts.filter((a) => !a.archived)}
         categories={categories}
       />
     </div>

@@ -22,7 +22,6 @@ import { formatDate, formatMoney, formatMonthLong, formatPoint, resolveGranulari
 import { useTheme } from "../theme";
 import type {
   BudgetProgressItem,
-  CapitalScope,
   CategoryBreakdownItem,
   IncomeExpensePoint,
   NetWorthPoint,
@@ -108,7 +107,6 @@ function DashboardContent({ allTime }: { allTime: Period }) {
 
   const [period, setPeriod] = useState(allTime);
   const [breakdownKind, setBreakdownKind] = useState<TransactionType>("expense");
-  const [capitalScope, setCapitalScope] = useState<CapitalScope>("all");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [netWorth, setNetWorth] = useState<NetWorthPoint[]>([]);
   const [incomeExpense, setIncomeExpense] = useState<IncomeExpensePoint[]>([]);
@@ -122,14 +120,10 @@ function DashboardContent({ allTime }: { allTime: Period }) {
   useEffect(() => {
     if (!validPeriod) return;
     api.analytics.summary(period).then(setSummary);
+    api.analytics.netWorthHistory(period).then(setNetWorth);
     api.analytics.incomeExpense(period).then(setIncomeExpense);
     api.analytics.budgetProgress(budgetMonth).then(setBudgetProgress);
   }, [period, validPeriod, budgetMonth]);
-
-  useEffect(() => {
-    if (!validPeriod) return;
-    api.analytics.netWorthHistory(period, capitalScope).then(setNetWorth);
-  }, [period, validPeriod, capitalScope]);
 
   useEffect(() => {
     if (!validPeriod) return;
@@ -198,22 +192,7 @@ function DashboardContent({ allTime }: { allTime: Period }) {
           </div>
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-            <Card
-              title="Динамика капитала"
-              className="xl:col-span-2"
-              action={
-                <Segmented
-                  value={capitalScope}
-                  onChange={setCapitalScope}
-                  options={[
-                    { id: "none", label: "Без долгов" },
-                    { id: "receivables", label: "Мне должны" },
-                    { id: "payables", label: "Мои займы" },
-                    { id: "all", label: "Всё" },
-                  ]}
-                />
-              }
-            >
+            <Card title="Динамика капитала" className="xl:col-span-2">
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={chartNetWorth} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
@@ -388,52 +367,8 @@ function DashboardContent({ allTime }: { allTime: Period }) {
               )}
             </Card>
           </div>
-
-          <Card title="Долги и займы">
-            <div className="grid grid-cols-1 divide-y divide-black/[0.06] dark:divide-white/[0.07] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-              <DebtSummary
-                label="Мне должны"
-                value={formatMoney(summary?.receivables ?? 0)}
-                hint="Активы по долгам"
-                tone="text-positive"
-                icon={<IconTrendUp className="h-[18px] w-[18px]" />}
-              />
-              <DebtSummary
-                label="Займы и кредиты"
-                value={formatMoney(summary?.payables ?? 0)}
-                hint="Обязательства"
-                tone="text-negative"
-                icon={<IconTrendDown className="h-[18px] w-[18px]" />}
-              />
-            </div>
-          </Card>
         </>
       )}
-    </div>
-  );
-}
-
-function DebtSummary({
-  label,
-  value,
-  hint,
-  tone,
-  icon,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  tone: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 py-2 sm:px-5 first:pt-0 last:pb-0 sm:first:pl-0 sm:last:pr-0 sm:first:pt-2 sm:last:pb-2">
-      <div>
-        <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">{label}</div>
-        <div className={`mt-1 text-xl font-semibold tracking-[-0.02em] tabular-nums ${tone}`}>{value}</div>
-        <div className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{hint}</div>
-      </div>
-      <span className={tone}>{icon}</span>
     </div>
   );
 }

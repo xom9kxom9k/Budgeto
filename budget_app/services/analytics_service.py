@@ -7,15 +7,20 @@
 from __future__ import annotations
 
 import datetime as dt
+from calendar import monthrange
 from collections import defaultdict
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from budget_app.models import Account, Budget, Category, Debt, DebtKind, Transaction, TransactionType
+from budget_app.models import Account, Budget, Category, Transaction, TransactionType
 
 # Граница, после которой посуточные ряды становятся нечитаемыми
 DAILY_GRANULARITY_MAX_DAYS = 62
+
+
+def _ruble_transactions():
+    return select(Transaction).where(Transaction.account.has(Account.currency == "RUB"))
 
 
 def _signed_deltas(transactions: list[Transaction]) -> dict[int, float]:
@@ -34,12 +39,16 @@ def _signed_deltas(transactions: list[Transaction]) -> dict[int, float]:
     return deltas
 
 
-def _capital_delta(tx: Transaction) -> float:
+def _capital_delta(tx: Transaction, ruble_accounts: set[int]) -> float:
     """Влияние операции на суммарный капитал.
 
-    Переводы между своими счетами капитал не меняют.
+    У старого валютного перевода учитывается только движение по рублёвому счёту.
     """
     amount = float(tx.amount)
+    if tx.type == TransactionType.transfer:
+        return amount * (int(tx.to_account_id in ruble_accounts) - int(tx.account_id in ruble_accounts))
+    if tx.account_id not in ruble_accounts:
+        return 0.0
     if tx.type == TransactionType.income:
         return amount
     if tx.type == TransactionType.expense:
@@ -84,48 +93,20 @@ def get_account_balances(db: Session) -> dict[int, float]:
     return {acc.id: float(acc.initial_balance) + deltas.get(acc.id, 0.0) for acc in accounts}
 
 
-def get_debt_position_as_of(db: Session, date: dt.date) -> dict[str, float]:
-    """Остатки требований и обязательств на указанную дату."""
-    debts = db.execute(select(Debt).where(Debt.started_on <= date)).scalars().all()
-    receivables = 0.0
-    payables = 0.0
-    for debt in debts:
-        paid = sum(
-            float(payment.amount) for payment in debt.payments if payment.date <= date
-        )
-        remaining = max(0.0, float(debt.original_amount) - paid)
-        if debt.kind == DebtKind.receivable:
-            receivables += remaining
-        else:
-            payables += remaining
-    return {"receivables": round(receivables, 2), "payables": round(payables, 2)}
-
-
-def _scope_delta(position: dict[str, float], capital_scope: str) -> float:
-    if capital_scope == "receivables":
-        return position["receivables"]
-    if capital_scope == "payables":
-        return -position["payables"]
-    if capital_scope == "all":
-        return position["receivables"] - position["payables"]
-    return 0.0
-
-
-def get_net_worth_as_of(db: Session, date: dt.date, capital_scope: str = "none") -> float:
+def get_net_worth_as_of(db: Session, date: dt.date) -> float:
     """Капитал на конец указанной даты."""
-    accounts = db.execute(select(Account)).scalars().all()
+    accounts = db.scalars(select(Account).where(Account.currency == "RUB")).all()
+    ruble_accounts = {account.id for account in accounts}
     base = sum(float(a.initial_balance) for a in accounts)
     transactions = db.execute(select(Transaction).where(Transaction.date <= date)).scalars().all()
-    position = get_debt_position_as_of(db, date)
-    return round(base + sum(_capital_delta(t) for t in transactions) + _scope_delta(position, capital_scope), 2)
+    return round(base + sum(_capital_delta(t, ruble_accounts) for t in transactions), 2)
 
 
-def get_net_worth_history(
-    db: Session, start: dt.date, end: dt.date, capital_scope: str = "none"
-) -> list[dict]:
+def get_net_worth_history(db: Session, start: dt.date, end: dt.date) -> list[dict]:
     """Капитал на конец каждого интервала внутри периода."""
     granularity = resolve_granularity(start, end)
-    accounts = db.execute(select(Account)).scalars().all()
+    accounts = db.scalars(select(Account).where(Account.currency == "RUB")).all()
+    ruble_accounts = {account.id for account in accounts}
     running = sum(float(a.initial_balance) for a in accounts)
 
     transactions = db.execute(select(Transaction).order_by(Transaction.date)).scalars().all()
@@ -135,13 +116,12 @@ def get_net_worth_history(
     for bucket_start in _bucket_starts(start, end, granularity):
         boundary = _bucket_end(bucket_start, granularity, end)
         while tx_idx < len(transactions) and transactions[tx_idx].date <= boundary:
-            running += _capital_delta(transactions[tx_idx])
+            running += _capital_delta(transactions[tx_idx], ruble_accounts)
             tx_idx += 1
-        position = get_debt_position_as_of(db, boundary)
         result.append(
             {
                 "date": boundary.isoformat(),
-                "net_worth": round(running + _scope_delta(position, capital_scope), 2),
+                "net_worth": round(running, 2),
             }
         )
     return result
@@ -155,7 +135,7 @@ def get_income_expense_series(db: Session, start: dt.date, end: dt.date) -> list
     totals: dict[dt.date, dict[str, float]] = {b: {"income": 0.0, "expense": 0.0} for b in buckets}
 
     transactions = db.execute(
-        select(Transaction).where(Transaction.date >= start, Transaction.date <= end)
+        _ruble_transactions().where(Transaction.date >= start, Transaction.date <= end)
     ).scalars().all()
 
     for t in transactions:
@@ -182,7 +162,7 @@ def get_category_breakdown(
     db: Session, start: dt.date, end: dt.date, kind: TransactionType
 ) -> list[dict]:
     transactions = db.execute(
-        select(Transaction).where(
+        _ruble_transactions().where(
             Transaction.date >= start,
             Transaction.date <= end,
             Transaction.type == kind,
@@ -213,7 +193,7 @@ def get_category_breakdown(
 def get_budget_progress(db: Session, month: str) -> list[dict]:
     year, mon = map(int, month.split("-"))
     start = dt.date(year, mon, 1)
-    end = _shift_month(start, 1) - dt.timedelta(days=1)
+    end = dt.date(year, mon, monthrange(year, mon)[1])
 
     budgets = db.execute(select(Budget)).scalars().all()
     if not budgets:
@@ -221,7 +201,7 @@ def get_budget_progress(db: Session, month: str) -> list[dict]:
 
     spent_by_cat: dict[int, float] = defaultdict(float)
     transactions = db.execute(
-        select(Transaction).where(
+        _ruble_transactions().where(
             Transaction.date >= start,
             Transaction.date <= end,
             Transaction.type == TransactionType.expense,
@@ -246,32 +226,22 @@ def get_budget_progress(db: Session, month: str) -> list[dict]:
     return result
 
 
-def get_summary(
-    db: Session, start: dt.date, end: dt.date, capital_scope: str = "none"
-) -> dict:
+def get_summary(db: Session, start: dt.date, end: dt.date) -> dict:
     transactions = db.execute(
-        select(Transaction).where(Transaction.date >= start, Transaction.date <= end)
+        _ruble_transactions().where(Transaction.date >= start, Transaction.date <= end)
     ).scalars().all()
 
     income = sum(float(t.amount) for t in transactions if t.type == TransactionType.income)
     expense = sum(float(t.amount) for t in transactions if t.type == TransactionType.expense)
 
-    position = get_debt_position_as_of(db, end)
-    cash_net_worth = get_net_worth_as_of(db, end)
-    net_worth = get_net_worth_as_of(db, end, capital_scope)
-    opening_net_worth = get_net_worth_as_of(
-        db, start - dt.timedelta(days=1), capital_scope
-    )
+    net_worth = get_net_worth_as_of(db, end)
+    opening_net_worth = get_net_worth_as_of(db, start - dt.timedelta(days=1))
     savings_rate = ((income - expense) / income * 100) if income else 0.0
 
     return {
         "date_from": start.isoformat(),
         "date_to": end.isoformat(),
         "granularity": resolve_granularity(start, end),
-        "capital_scope": capital_scope,
-        "cash_net_worth": cash_net_worth,
-        "receivables": position["receivables"],
-        "payables": position["payables"],
         "net_worth": net_worth,
         "net_worth_change": round(net_worth - opening_net_worth, 2),
         "income": round(income, 2),

@@ -116,6 +116,7 @@ class RecurringRule(Base):
     start_date: Mapped[dt.date] = mapped_column(Date)
     next_run_date: Mapped[dt.date] = mapped_column(Date)
     end_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    monthly_day: Mapped[int | None] = mapped_column(nullable=True)
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=dt.datetime.utcnow)
 
@@ -136,11 +137,7 @@ class Budget(Base):
 
 
 class Debt(Base):
-    """Долг как отдельная позиция капитала.
-
-    Движения средств, связанные с выдачей и погашением, сохраняются обычными
-    операциями; это позволяет не смешивать долг со статьями доходов/расходов.
-    """
+    """Запись о долге для отдельного списка."""
 
     __tablename__ = "debts"
 

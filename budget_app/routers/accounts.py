@@ -14,6 +14,15 @@ from budget_app.services.analytics_service import get_account_balances
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
 
+def require_ruble_account(db: Session, account_id: int, not_found: str = "Счёт не найден") -> Account:
+    account = db.get(Account, account_id)
+    if not account:
+        raise HTTPException(400, not_found)
+    if account.currency != "RUB":
+        raise HTTPException(400, "Операции доступны только для рублёвых счетов")
+    return account
+
+
 @router.get("", response_model=list[schemas.AccountOut])
 def list_accounts(db: Session = Depends(get_db)):
     accounts = db.execute(select(Account).order_by(Account.created_at)).scalars().all()
@@ -41,10 +50,10 @@ def update_account(account_id: int, payload: schemas.AccountUpdate, db: Session 
     if not account:
         raise HTTPException(404, "Счёт не найден")
     changes = payload.model_dump(exclude_unset=True)
-    data = {field: getattr(account, field) for field in schemas.AccountCreate.model_fields}
+    data = {field: getattr(account, field) for field in schemas.AccountBase.model_fields}
     data.update({field: value for field, value in changes.items() if field != "archived"})
     try:
-        validated = schemas.AccountCreate.model_validate(data)
+        validated = schemas.AccountBase.model_validate(data)
     except ValidationError as exc:
         raise HTTPException(422, jsonable_encoder(exc.errors(include_context=False))) from exc
     if "archived" in changes and changes["archived"] is None:

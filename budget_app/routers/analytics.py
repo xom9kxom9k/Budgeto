@@ -11,7 +11,6 @@ from budget_app.models import Transaction, TransactionType
 from budget_app.services import analytics_service
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
-CAPITAL_SCOPES = {"none", "receivables", "payables", "all"}
 
 
 def get_period(
@@ -27,41 +26,21 @@ def get_period(
     return start, end
 
 
-def get_capital_scope(
-    capital_scope: str = Query(default="all"),
-) -> str:
-    if capital_scope not in CAPITAL_SCOPES:
-        raise HTTPException(400, "Неизвестный состав капитала")
-    return capital_scope
-
-
 @router.get("/first-transaction-date")
 def first_transaction_date(db: Session = Depends(get_db)) -> dt.date | None:
     return db.scalar(select(func.min(Transaction.date)))
 
 
 @router.get("/summary")
-def summary(
-    db: Session = Depends(get_db),
-    period: tuple = Depends(get_period),
-    capital_scope: str = Depends(get_capital_scope),
-):
+def summary(db: Session = Depends(get_db), period: tuple = Depends(get_period)):
     start, end = period
-    return analytics_service.get_summary(
-        db, start=start, end=end, capital_scope=capital_scope
-    )
+    return analytics_service.get_summary(db, start=start, end=end)
 
 
 @router.get("/net-worth-history")
-def net_worth_history(
-    db: Session = Depends(get_db),
-    period: tuple = Depends(get_period),
-    capital_scope: str = Depends(get_capital_scope),
-):
+def net_worth_history(db: Session = Depends(get_db), period: tuple = Depends(get_period)):
     start, end = period
-    return analytics_service.get_net_worth_history(
-        db, start=start, end=end, capital_scope=capital_scope
-    )
+    return analytics_service.get_net_worth_history(db, start=start, end=end)
 
 
 @router.get("/income-expense")
@@ -83,6 +62,11 @@ def category_breakdown(
 @router.get("/budget-progress")
 def budget_progress(
     db: Session = Depends(get_db),
-    month: str = Query(default_factory=lambda: dt.date.today().strftime("%Y-%m")),
+    month: str = Query(
+        default_factory=lambda: dt.date.today().strftime("%Y-%m"),
+        pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$",
+    ),
 ):
+    if month.startswith("0000"):
+        raise HTTPException(422, "Год должен быть от 0001 до 9999")
     return analytics_service.get_budget_progress(db, month=month)

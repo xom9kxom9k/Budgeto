@@ -4,7 +4,6 @@ export type TransactionType = "income" | "expense" | "transfer";
 export type Frequency = "daily" | "weekly" | "monthly" | "yearly";
 export type DebtKind = "receivable" | "payable";
 export type CounterpartyType = "person" | "organization";
-export type CapitalScope = "none" | "receivables" | "payables" | "all";
 
 export interface Account {
   id: number;
@@ -54,6 +53,7 @@ export interface RecurringRule {
   interval: number;
   start_date: string;
   end_date: string | null;
+  monthly_day: number | null;
   next_run_date: string;
   active: boolean;
   account_name: string | null;
@@ -71,10 +71,6 @@ export interface Summary {
   date_from: string;
   date_to: string;
   granularity: Granularity;
-  capital_scope: CapitalScope;
-  cash_net_worth: number;
-  receivables: number;
-  payables: number;
   net_worth: number;
   net_worth_change: number;
   income: number;
@@ -146,6 +142,7 @@ export interface ImportPreviewRow {
   source_category_name: string | null;
   note: string | null;
   valid: boolean;
+  unsupported_currency: boolean;
   errors: string[];
   warnings: string[];
 }

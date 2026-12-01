@@ -29,13 +29,12 @@ interface FormState {
   id?: number;
   name: string;
   type: AccountType;
-  currency: string;
   initial_balance: string;
   color: string;
 }
 
 function emptyForm(): FormState {
-  return { name: "", type: "cash", currency: "RUB", initial_balance: "0", color: "#6366f1" };
+  return { name: "", type: "cash", initial_balance: "0", color: "#6366f1" };
 }
 
 export default function AccountsPage() {
@@ -55,7 +54,6 @@ export default function AccountsPage() {
       id: a.id,
       name: a.name,
       type: a.type,
-      currency: a.currency,
       initial_balance: String(a.initial_balance),
       color: a.color ?? "#6366f1",
     });
@@ -66,15 +64,9 @@ export default function AccountsPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const currency = form.currency.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(currency)) {
-      setError("Укажите код валюты из трёх латинских букв, например RUB");
-      return;
-    }
     const payload = {
       name: form.name,
       type: form.type,
-      currency,
       initial_balance: parseFloat(form.initial_balance || "0"),
       color: form.color,
     };
@@ -178,9 +170,6 @@ export default function AccountsPage() {
               onChange={(type) => setForm({ ...form, type: type as AccountType })}
               options={Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label }))}
             />
-          </Field>
-          <Field label="Валюта">
-            <Input value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} minLength={3} maxLength={3} pattern="[A-Z]{3}" required />
           </Field>
           <Field label="Начальный баланс">
             <Input

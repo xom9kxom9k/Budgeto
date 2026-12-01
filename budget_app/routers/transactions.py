@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from budget_app import schemas
 from budget_app.db import get_db
-from budget_app.models import Account, Category, Transaction, TransactionType
+from budget_app.models import Category, Transaction, TransactionType
+from budget_app.routers.accounts import require_ruble_account
 from budget_app.services import import_service
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
@@ -56,15 +57,13 @@ def list_transactions(
 
 
 def _validate_refs(payload, db: Session) -> None:
-    if not db.get(Account, payload.account_id):
-        raise HTTPException(400, "Счёт не найден")
+    require_ruble_account(db, payload.account_id)
     if payload.type == TransactionType.transfer:
         if not payload.to_account_id:
             raise HTTPException(400, "Для перевода нужен счёт назначения")
         if payload.to_account_id == payload.account_id:
             raise HTTPException(400, "Счета перевода должны различаться")
-        if not db.get(Account, payload.to_account_id):
-            raise HTTPException(400, "Счёт назначения не найден")
+        require_ruble_account(db, payload.to_account_id, "Счёт назначения не найден")
         payload.category_id = None
     else:
         payload.to_account_id = None
@@ -140,14 +139,18 @@ def update_transaction(tx_id: int, payload: schemas.TransactionUpdate, db: Sessi
     tx = db.get(Transaction, tx_id)
     if not tx:
         raise HTTPException(404, "Операция не найдена")
-    data = {field: getattr(tx, field) for field in schemas.TransactionCreate.model_fields}
-    data.update(payload.model_dump(exclude_unset=True))
+    changes = payload.model_dump(exclude_unset=True)
+    if "amount" in changes and changes["amount"] is None:
+        raise HTTPException(422, "Сумма не может быть пустой")
+    data = {field: getattr(tx, field) for field in schemas.TransactionBase.model_fields}
+    data.update(changes)
     try:
-        validated = schemas.TransactionCreate.model_validate(data)
+        validated = schemas.TransactionBase.model_validate(data)
     except ValidationError as exc:
         raise HTTPException(422, jsonable_encoder(exc.errors(include_context=False))) from exc
     _validate_refs(validated, db)
-    for field, value in validated.model_dump().items():
+    fields = validated.model_dump(exclude={"amount"} if "amount" not in changes else None)
+    for field, value in fields.items():
         setattr(tx, field, value)
     db.commit()
     db.refresh(tx)

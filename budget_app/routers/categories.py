@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from budget_app import schemas
 from budget_app.db import get_db
-from budget_app.models import Budget, Category, Transaction
+from budget_app.models import Budget, Category, RecurringRule, Transaction
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 
@@ -40,7 +40,12 @@ def update_category(category_id: int, payload: schemas.CategoryUpdate, db: Sessi
     category = db.get(Category, category_id)
     if not category:
         raise HTTPException(404, "Категория не найдена")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if "name" in changes and changes["name"] is None:
+        raise HTTPException(422, "Название категории не может быть пустым")
+    if "archived" in changes and changes["archived"] is None:
+        raise HTTPException(422, "Статус архива не может быть пустым")
+    for field, value in changes.items():
         setattr(category, field, value)
     db.commit()
     db.refresh(category)
@@ -49,9 +54,17 @@ def update_category(category_id: int, payload: schemas.CategoryUpdate, db: Sessi
 
 @router.delete("/{category_id}", status_code=204)
 def delete_category(category_id: int, db: Session = Depends(get_db)):
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     category = db.get(Category, category_id)
     if not category:
         raise HTTPException(404, "Категория не найдена")
+    has_rule = db.execute(
+        select(RecurringRule.id).where(RecurringRule.category_id == category_id).limit(1)
+    ).first()
+    if has_rule:
+        raise HTTPException(
+            400, "Нельзя удалить категорию, пока её использует регулярное правило. Категорию можно архивировать."
+        )
     in_use = db.execute(select(Transaction).where(Transaction.category_id == category_id)).first()
     if in_use:
         raise HTTPException(400, "Нельзя удалить категорию с операциями — сначала архивируйте её")

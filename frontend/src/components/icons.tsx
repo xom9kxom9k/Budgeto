@@ -220,14 +220,6 @@ export function IconCalendar(props: IconProps) {
   );
 }
 
-export function IconFilter(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M4 6.5h16M7 12h10M10 17.5h4" />
-    </Icon>
-  );
-}
-
 export function IconInbox(props: IconProps) {
   return (
     <Icon {...props}>

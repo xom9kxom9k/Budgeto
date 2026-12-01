@@ -34,6 +34,7 @@ interface FormState {
   note: string;
   frequency: Frequency;
   interval: string;
+  monthly_day: string;
   start_date: string;
   end_date: string;
 }
@@ -48,6 +49,7 @@ function emptyForm(): FormState {
     note: "",
     frequency: "monthly",
     interval: "1",
+    monthly_day: "",
     start_date: todayIso(),
     end_date: "",
   };
@@ -55,6 +57,8 @@ function emptyForm(): FormState {
 
 export default function RecurringPage() {
   const { accounts, categories } = useAppData();
+  const rubleAccounts = accounts.filter((account) => account.currency === "RUB");
+  const currencyByAccount = new Map(accounts.map((account) => [account.id, account.currency]));
   const [rules, setRules] = useState<RecurringRule[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm());
@@ -92,6 +96,7 @@ export default function RecurringPage() {
       note: form.note || null,
       frequency: form.frequency,
       interval: Number(form.interval) || 1,
+      monthly_day: form.frequency === "monthly" && form.monthly_day ? Number(form.monthly_day) : null,
       start_date: form.start_date,
       end_date: form.end_date || null,
     };
@@ -158,12 +163,19 @@ export default function RecurringPage() {
                 </td>
                 <td className="px-5 py-3 text-slate-700 dark:text-slate-300">{r.account_name}</td>
                 <td className="px-5 py-3 text-slate-700 dark:text-slate-300">{r.category_name ?? "—"}</td>
-                <td className="px-5 py-3 text-slate-500 dark:text-slate-400">{FREQ_LABELS[r.frequency]}</td>
+                <td className="px-5 py-3 text-slate-500 dark:text-slate-400">
+                  {FREQ_LABELS[r.frequency]}
+                  {r.frequency === "monthly" && (
+                    <span className="block text-xs">
+                      {r.monthly_day == null ? "Последний день месяца" : `${r.monthly_day}-е число`}
+                    </span>
+                  )}
+                </td>
                 <td className="whitespace-nowrap px-5 py-3 tabular-nums text-slate-500 dark:text-slate-400">
                   {r.active ? formatDate(r.next_run_date) : "остановлено"}
                 </td>
                 <td className="whitespace-nowrap px-5 py-3 text-right font-medium tabular-nums text-slate-900 dark:text-white">
-                  {formatMoney(r.amount)}
+                  {formatMoney(r.amount, currencyByAccount.get(r.account_id))}
                 </td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex justify-end gap-0.5">
@@ -203,14 +215,14 @@ export default function RecurringPage() {
             />
           </Field>
           <Field label="Сумма">
-            <Input type="number" step="0.01" min="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
+            <Input type="number" step="0.01" min="1" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
           </Field>
           <Field label={form.type === "transfer" ? "Счёт списания" : "Счёт"}>
             <Select
               value={form.account_id}
               onChange={(account_id) => setForm({ ...form, account_id })}
               placeholder="Выберите счёт"
-              options={accounts.map((a) => ({ value: String(a.id), label: a.name }))}
+              options={rubleAccounts.map((a) => ({ value: String(a.id), label: a.name }))}
             />
           </Field>
           {form.type === "transfer" && (
@@ -219,7 +231,7 @@ export default function RecurringPage() {
                 value={form.to_account_id}
                 onChange={(to_account_id) => setForm({ ...form, to_account_id })}
                 placeholder="Выберите счёт"
-                options={accounts
+                options={rubleAccounts
                   .filter((a) => String(a.id) !== form.account_id)
                   .map((a) => ({ value: String(a.id), label: a.name }))}
               />
@@ -250,6 +262,18 @@ export default function RecurringPage() {
               <Input type="number" min="1" value={form.interval} onChange={(e) => setForm({ ...form, interval: e.target.value })} />
             </Field>
           </div>
+          {form.frequency === "monthly" && (
+            <Field label="День месяца">
+              <Input
+                type="number"
+                min="1"
+                max="31"
+                placeholder="Последний день месяца"
+                value={form.monthly_day}
+                onChange={(e) => setForm({ ...form, monthly_day: e.target.value })}
+              />
+            </Field>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Дата начала">
               <DatePicker

@@ -4,7 +4,6 @@ import { IconClose, IconInbox, IconMoon, IconSun } from "./icons";
 import { Select } from "./Select";
 
 export { DatePicker, Select };
-export type { SelectOption } from "./Select";
 
 export function PageHeader({
   title,
@@ -217,10 +216,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`field w-full ${props.className ?? ""}`} />;
-}
-
-export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={`field w-full ${props.className ?? ""}`} />;
 }
 
 export function Badge({ color, children }: { color?: string | null; children: ReactNode }) {

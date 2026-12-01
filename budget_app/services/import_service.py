@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import math
 import re
 from functools import cache
 from typing import Any
@@ -27,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from budget_app.models import Account, Category, CategoryKind, Transaction, TransactionType
+from budget_app.schemas import MIN_OPERATION_AMOUNT
 
 HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "date": ("дата", "date", "день"),
@@ -86,13 +88,14 @@ def _parse_amount(value: Any) -> float | None:
     if value is None or value == "":
         return None
     if isinstance(value, (int, float)):
-        return abs(float(value))
+        return abs(float(value)) if math.isfinite(value) else None
     text = _norm(value).replace(" ", "").replace("\u00a0", "").replace(",", ".")
     text = re.sub(r"[^\d.\-]", "", text)
     if not text or text in {".", "-", "-."}:
         return None
     try:
-        return abs(float(text))
+        amount = abs(float(text))
+        return amount if math.isfinite(amount) else None
     except ValueError:
         return None
 
@@ -207,6 +210,7 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                 "category": ("категория",),
                 "account": ("счет", "счёт"),
                 "amount": ("сумма в валюте учета",),
+                "currency": ("валюта учета", "валюта учёта"),
                 "note": ("комментарий",),
                 "tags": ("теги",),
             },
@@ -219,6 +223,7 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                 "category": ("категория",),
                 "account": ("счет", "счёт"),
                 "amount": ("сумма в валюте учета",),
+                "currency": ("валюта учета", "валюта учёта"),
                 "note": ("комментарий",),
                 "tags": ("теги",),
             },
@@ -232,7 +237,6 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                 "to_account": ("входящий счет", "входящий счёт"),
                 "amount": ("сумма в исходящей валюте счета", "сумма в исходящей валюте счёта"),
                 "from_currency": ("валюта исходящего счета", "валюта исходящего счёта"),
-                "to_amount": ("сумма во входящей валюте счета", "сумма во входящей валюте счёта"),
                 "to_currency": ("валюта входящего счета", "валюта входящего счёта"),
                 "note": ("комментарий",),
             },
@@ -241,7 +245,7 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
     }
     accounts = {
         _norm_key(a.name): a
-        for a in db.execute(select(Account).where(Account.archived.is_(False))).scalars().all()
+        for a in db.scalars(select(Account).where(Account.archived.is_(False), Account.currency == "RUB"))
     }
     find_category = _category_lookup(db)
 
@@ -277,14 +281,17 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                 return row[idx] if idx is not None and idx < len(row) else None
 
             errors: list[str] = []
-            warnings: list[str] = []
             tx_type = config["type"]
             date_value = _parse_date(cell("date"))
             if date_value is None:
                 errors.append("Некорректная дата")
             amount = _parse_amount(cell("amount"))
-            if amount is None or amount <= 0:
-                errors.append("Сумма должна быть больше нуля")
+            if amount is None or amount < MIN_OPERATION_AMOUNT:
+                errors.append("Минимальная сумма операции — 1 ₽")
+            currencies = [_norm_key(cell(field)) for field in ("currency", "from_currency", "to_currency")]
+            unsupported_currency = any(code not in {"", "rub", "₽", "руб", "руб."} for code in currencies)
+            if unsupported_currency:
+                errors.append("Поддерживаются только рублёвые операции")
 
             account_name = _norm(cell("account"))
             account = _lookup_account(accounts, account_name) if account_name else None
@@ -309,13 +316,6 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                     )
                 elif account and account.id == to_account.id:
                     errors.append("Счета перевода должны различаться")
-                from_currency = _norm(cell("from_currency"))
-                to_currency = _norm(cell("to_currency"))
-                to_amount = _parse_amount(cell("to_amount"))
-                if to_amount and from_currency and to_currency and from_currency != to_currency:
-                    warnings.append(
-                        f"Конвертация {from_currency} → {to_currency}: импортируется сумма списания"
-                    )
             elif category_name:
                 if category is None:
                     errors.append(f"Уточните категорию «{category_name}»")
@@ -325,7 +325,7 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                     "row": row_number,
                     "date": date_value.isoformat() if date_value else None,
                     "type": tx_type.value,
-                    "amount": round(amount, 2) if amount else None,
+                    "amount": round(amount, 2) if amount is not None and amount >= MIN_OPERATION_AMOUNT else amount,
                     "account_id": account.id if account else None,
                     "account_name": account.name if account else (account_name or None),
                     "to_account_id": to_account.id if to_account else None,
@@ -335,8 +335,8 @@ def _parse_finance_export(wb, db: Session) -> dict[str, Any]:
                     "source_category_name": category_name or None,
                     "note": note,
                     "valid": len(errors) == 0,
+                    "unsupported_currency": unsupported_currency,
                     "errors": errors,
-                    "warnings": warnings,
                 }
             )
 
@@ -390,7 +390,7 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
 
     accounts = {
         _norm_key(a.name): a
-        for a in db.execute(select(Account).where(Account.archived.is_(False))).scalars().all()
+        for a in db.scalars(select(Account).where(Account.archived.is_(False), Account.currency == "RUB"))
     }
     find_category = _category_lookup(db)
 
@@ -418,8 +418,8 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
             errors.append("Неизвестный тип (нужен Доход / Расход / Перевод)")
 
         amount = _parse_amount(cell("amount"))
-        if amount is None or amount <= 0:
-            errors.append("Сумма должна быть больше нуля")
+        if amount is None or amount < MIN_OPERATION_AMOUNT:
+            errors.append("Минимальная сумма операции — 1 ₽")
 
         account_name = _norm(cell("account"))
         account = _lookup_account(accounts, account_name) if account_name else None
@@ -454,7 +454,7 @@ def parse_xlsx(content: bytes, db: Session) -> dict[str, Any]:
                 "row": row_number,
                 "date": date_value.isoformat() if date_value else None,
                 "type": tx_type.value if tx_type else None,
-                "amount": round(amount, 2) if amount else None,
+                "amount": round(amount, 2) if amount is not None and amount >= MIN_OPERATION_AMOUNT else amount,
                 "account_id": account.id if account else None,
                 "account_name": account.name if account else (account_name or None),
                 "to_account_id": to_account.id if to_account else None,

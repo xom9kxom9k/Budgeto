@@ -107,23 +107,14 @@ export const api = {
     list: () => request<Debt[]>("/debts"),
     create: (data: {
       kind: Debt["kind"];
-      counterparty_type: Debt["counterparty_type"];
       counterparty_name: string;
       original_amount: number;
-      started_on: string;
-      due_date?: string | null;
-      note?: string | null;
-      account_id?: number | null;
-      record_on_account?: boolean;
     }) => request<Debt>("/debts", { method: "POST", body: JSON.stringify(data) }),
     remove: (id: number) => request<void>(`/debts/${id}`, { method: "DELETE" }),
     payments: (id: number) => request<DebtPayment[]>(`/debts/${id}/payments`),
     addPayment: (id: number, data: {
       date: string;
       amount: number;
-      account_id?: number | null;
-      record_on_account?: boolean;
-      note?: string | null;
     }) => request<Debt>(`/debts/${id}/payments`, { method: "POST", body: JSON.stringify(data) }),
   },
   recurring: {
@@ -136,10 +127,10 @@ export const api = {
   },
   analytics: {
     firstTransactionDate: () => request<string | null>("/analytics/first-transaction-date"),
-    summary: (period: Period, capitalScope: string = "all") =>
-      request<Summary>(`/analytics/summary?${periodQuery(period)}&capital_scope=${capitalScope}`),
-    netWorthHistory: (period: Period, capitalScope: string = "all") =>
-      request<NetWorthPoint[]>(`/analytics/net-worth-history?${periodQuery(period)}&capital_scope=${capitalScope}`),
+    summary: (period: Period) =>
+      request<Summary>(`/analytics/summary?${periodQuery(period)}`),
+    netWorthHistory: (period: Period) =>
+      request<NetWorthPoint[]>(`/analytics/net-worth-history?${periodQuery(period)}`),
     incomeExpense: (period: Period) =>
       request<IncomeExpensePoint[]>(`/analytics/income-expense?${periodQuery(period)}`),
     categoryBreakdown: (period: Period, kind: TransactionType = "expense") =>
